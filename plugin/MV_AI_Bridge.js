@@ -69,7 +69,7 @@
     'use strict';
 
     var PLUGIN_NAME = 'MV_AI_Bridge';
-    var VERSION = '0.3.1';
+    var VERSION = '1.0.0';
     var PROTO = 1;
 
     // One file serves both engines. MZ kept most MV class and field names,

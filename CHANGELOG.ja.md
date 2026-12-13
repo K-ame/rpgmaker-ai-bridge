@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
-## 未リリース
+## v1.0.0
 
 - **リポジトリ名を変更**：MZ 対応に伴い `rpgmaker-mv-ai-bridge` から
   `rpgmaker-ai-bridge` へ。インストール済みの識別子は不変：プラグインファイルは

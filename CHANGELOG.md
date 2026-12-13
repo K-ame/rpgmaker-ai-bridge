@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.0
 
 - **Repository renamed** from `rpgmaker-mv-ai-bridge` to
   `rpgmaker-ai-bridge`, now that MZ is supported. Installed identifiers are

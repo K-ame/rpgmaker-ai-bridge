@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
-## 未发布
+## v1.0.0
 
 - **仓库改名**：由 `rpgmaker-mv-ai-bridge` 改为 `rpgmaker-ai-bridge`，因为现在
   也支持 MZ。已安装的标识不变：插件文件仍为 `MV_AI_Bridge.js`，包名、CLI 与
