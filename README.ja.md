@@ -1,11 +1,11 @@
-<h1 align="center">RPG Maker MV AI Bridge</h1>
+<h1 align="center">RPG Maker AI Bridge</h1>
 
-<p align="center"><b>AI エージェントが RPG Maker MV を遊ぶ。</b><br>
+<p align="center"><b>AI エージェントが RPG Maker MV と MZ を遊ぶ。</b><br>
 タイル、イベント、会話、戦闘状態を読み、ボタンを押して操作します。スクリーンショットも視覚モデルも不要です。</p>
 
 <p align="center">
-  <a href="https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases"><img src="https://img.shields.io/github/v/release/K-ame/rpgmaker-mv-ai-bridge?color=2ea44f" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/K-ame/rpgmaker-mv-ai-bridge" alt="License"></a>
+  <a href="https://github.com/K-ame/rpgmaker-ai-bridge/releases"><img src="https://img.shields.io/github/v/release/K-ame/rpgmaker-ai-bridge?color=2ea44f" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/K-ame/rpgmaker-ai-bridge" alt="License"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A520-339933" alt="Node 20+">
   <img src="https://img.shields.io/badge/protocol-MCP-6E56CF" alt="Model Context Protocol">
 </p>
@@ -13,7 +13,7 @@
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 ゲーム内プラグイン（ローカル WebSocket で状態を公開し、プレイヤー入力を受け取る）と、それをツールに変換する
-MCP サーバーの 2 つでできています。[ビルド済み zip](https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases) か
+MCP サーバーの 2 つでできています。[ビルド済み zip](https://github.com/K-ame/rpgmaker-ai-bridge/releases) か
 [ソースからビルド](#インストール)で導入できます。
 
 - **プレイのみ。** 状態を読み、ボタンを押すだけです。データベースの編集やプレイヤーのワープは行いません。
@@ -31,7 +31,7 @@ MCP クライアント（エージェント）
       ▼
 mv-ai-bridge  ── WebSocket ws://127.0.0.1:7321/game ──  MV_AI_Bridge.js（ゲーム内）
                                                               │
-                                                        RPG Maker MV ランタイム
+                                                        RPG Maker MV / MZ ランタイム
 ```
 
 1 つのプロセスが両方の役割を提供します。
@@ -52,19 +52,22 @@ MCP エンドポイントがネットワークから到達可能になるため 
 ## 動作環境
 
 - Node.js 20 以上。
-- PC 版（NW.js）の RPG Maker MV ゲーム。MV 1.5+ / 1.6.x。RPG Maker MZ はランタイムが異なるため非対応です。
+- PC 版（NW.js）の RPG Maker MV（1.5+ / 1.6.x）または MZ ゲーム。プラグインは 1 ファイルで両対応し、
+  エンジンは実行時に検出されて `state.engine` と `/health` に報告されます。MZ には検証済みの最低バージョンが
+  まだありません。対応は標準 MZ コアの配置と API を前提とし、スタブ検証済みですが実機 MZ ランタイムでは
+  未確認のため、対応 MZ バージョン範囲は未検証です。
 - Windows、macOS、Linux。ゲームとブリッジは同じマシンで動作させてください。
 
 ## インストール
 
-**ビルド済み（ビルド不要）:** [Releases](https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases) から最新の zip を取得してください。プラグイン、1 ファイルにまとめたブリッジ、
+**ビルド済み（ビルド不要）:** [Releases](https://github.com/K-ame/rpgmaker-ai-bridge/releases) から最新の zip を取得してください。プラグイン、1 ファイルにまとめたブリッジ、
 `install.bat` / `install.sh`、`serve.bat` が入っています。必要なのは Node.js 20 以上だけです。
 
 またはソースからビルド:
 
 ```bash
-git clone https://github.com/K-ame/rpgmaker-mv-ai-bridge.git
-cd rpgmaker-mv-ai-bridge
+git clone https://github.com/K-ame/rpgmaker-ai-bridge.git
+cd rpgmaker-ai-bridge
 npm ci --include=dev
 npm run build
 
@@ -74,7 +77,7 @@ node dist/cli/index.js install "/path/to/MyGame"
 
 `--include=dev` は省略できません。`NODE_ENV=production` や `npm config set omit=dev` があると、素の `npm install` は TypeScript ツールチェーンを飛ばし、`npm run build` が不可解な型エラーで落ちます。
 
-`install` は `www/js/plugins/MV_AI_Bridge.js` を書き込み、`www/js/plugins.js` の末尾にエントリを追加します
+`install` はコアスクリプトからエンジンを検出し（MV は `www/js/rpg_core.js`、MZ は `js/rmmz_core.js`）、`MV_AI_Bridge.js` をプラグインフォルダ（MV は `www/js/plugins/`、MZ は `js/plugins/`）に書き込み、`plugins.js` の末尾にエントリを追加します
 （他のすべてのプラグインの挙動を包み込むため）。現在のトークンをそのエントリの `Token` パラメータに書き込み、
 一度だけのバックアップを `plugins.js.mv-ai-bridge.bak` に残します。`plugins.js` が純粋な JSON でない場合は、
 手動追加用のスニペットを表示します。元に戻す方法は[アンインストール](#アンインストール)を参照してください。
@@ -105,7 +108,7 @@ MCP クライアントから子プロセスとして起動する場合:
   "mcpServers": {
     "mv-ai-bridge": {
       "command": "node",
-      "args": ["C:/path/to/rpgmaker-mv-ai-bridge/dist/cli/index.js", "serve", "--stdio"]
+      "args": ["C:/path/to/rpgmaker-ai-bridge/dist/cli/index.js", "serve", "--stdio"]
     }
   }
 }
@@ -201,8 +204,8 @@ HTTP で接続する場合、トークンは `~/.mv-ai-bridge/token` にあり�
 | `go_to` | A* で指定タイルまで経路探索して移動。`effect.path` は方向コード列（2 下、4 左、6 右、8 上）で `path_length` がその長さ、ルートのキャッシュや描画に使えます。`dry_run: true` は移動せず経路だけ返します。目標タイルは立地可能である必要があり、ベッド・カウンター・壁には移動できません。失敗時は `nearest_reachable {x, y, distance, steps}`、`blocked_by`（`wall`、`event`、`one_way_tile`、`avoidance_zone` など）、`target_passable`、`events_at_target` を返すので、やみくもに再試行せず到達可能な目標へ切り替えてください。到着に成功したとき、目標タイルにイベントがあれば `effect.events_at_target`（トリガー種別、ページ、`interact_from`、扉なら `destination`）と先頭の `effect.arrived_event` を返します。決定キーで起動するイベントは到着後も OK が必要、踏みつけイベントは一歩が必要なので、「着いたのに何も起きない」を説明できます。ウィンドウが画面を占有している場合は、マップのせいにせず `busy` と `blocked_by`（`choice` / `message` / `event` / `transfer`）を返します。`avoid_hazard: N` は戦闘イベントを迂回し、次の一歩が近づく場合に停止します。マップ外のシーンでは `bad_scene` を返します。 |
 | `talk_to` | 決定キーでマップイベントを開始：隣接タイルからイベントの方を向くか、`interact_from: "here"` のイベントならそのタイルまで歩いてから押します。カウンター越しの店員（`interact_from: "across_counter"`）はカウンターの前に立ち、カウンターの方を向いて押します。エラーは到達不能・対象外のページ・空のプレースホルダーページを区別します。マップ外のシーンでは `bad_scene` を返します。 |
 | `interact` | 決定キーを 1 回押す。 |
-| `advance` | 文字送りを早送りし、ページを進め、選択肢またはイベント終了で停止。まず `effect.pages` を読んでください。これは呼び出し中に現れた全ページで、イベントが 1 回で完走した場合は会話全体になることもあります（既に見た行を進めただけなら空のこともあります）。`effect.advanced_text` はフレームループが見たが `pages` から漏れた行のフォールバックで、通常は現れません。`page_delay_ms` はメッセージウィンドウのみに作用し、戦闘ログはゲーム自身のペースで流れます。戦闘中はコマンドを一切出しません。コマンド／対象ウィンドウが待機中なら `needs_command` を返し、`battleEnd` フェーズでは勝利／経験値ウィンドウを決定キーで進め（`stop: "battle_end"`）、マップへ戻った時点で終了します。 |
-| `select` | 番号またはラベルで選択：メッセージの選択肢、イベントの Select Item ウィンドウ、または現在アクティブなメニュー／ショップ／戦闘ウィンドウ（インデックスは `observe.ui` と同じ）。開きかけのメニューシーンは待機します。セーブ画面では先に `select` でスロットをフォーカスする必要があり、直接 `input ok` を押すと拒否されます。 |
+| `advance` | 文字送りを早送りし、ページを進め、選択肢・数値入力・アイテム選択ウィンドウ（`stop: "number_input"` / `"item_input"`）またはイベント終了で停止。デフォルト値やデフォルトアイテムを勝手に確定しません。まず `effect.pages` を読んでください。これは呼び出し中に現れた全ページで、イベントが 1 回で完走した場合は会話全体になることもあります（既に見た行を進めただけなら空のこともあります）。`effect.advanced_text` はフレームループが見たが `pages` から漏れた行のフォールバックで、通常は現れません。`page_delay_ms` はメッセージウィンドウのみに作用し、戦闘ログはゲーム自身のペースで流れます。戦闘中はコマンドを一切出しません。コマンド／対象ウィンドウが待機中なら `needs_command` を返し、`battleEnd` フェーズでは勝利／経験値ウィンドウを決定キーで進め（`stop: "battle_end"`）、マップへ戻った時点で終了します。 |
+| `select` | 番号またはラベルで選択：メッセージの選択肢、イベントの Select Item ウィンドウ、または現在アクティブなメニュー／ショップ／戦闘ウィンドウ（インデックスは `observe.ui` と同じ）。開きかけのメニューシーンは待機します。セーブ画面では `select` はスロットをフォーカスするだけ（`effect.focused`）で書き込まず、その後 `input ok` で上書きします。フォーカス前の `input ok` は拒否されます。数値入力ウィンドウが開いている場合（`message.waiting_for: "number"`、`message.number` に現在値と桁数）は `value` を渡すと自動入力されます。 |
 | `back` | キャンセルキー（メニューを閉じる、一つ戻る）。 |
 | `battle` | 戦闘 UI を操作。`auto` は戦闘終了までコマンドを繰り返します。`policy: "attack"`（既定）は全員攻撃、`policy: "skill_first"` は MP の続く限り最初の使用可能スキルを使い、無ければ攻撃します。エンジンの自動戦闘ではなく、回復も行いません。コマンド指定時は入力中のアクターに 1 手だけ指示します。コマンドは `command_index`、symbol、表示ラベル（攻撃/attack など）の順に照合します。`skill` / `item` の失敗時は対象ウィンドウを閉じてからエラーを返します。`effect.turn` は現在のターン、`effect.turns` は呼び出し中に完了したターン数、`effect.log` は直近の戦闘ログ、`escape` は `nearest_threat`（座標と方向）を追加します。`busy` の拒否時は戦闘ウィンドウの状態を返します。 |
 | `manage` | 戦闘外のパーティ操作。roster で装備・スキル・所持品、equip でスロット変更、formation で並び替え、use_item でアイテム使用。 |
@@ -211,7 +214,7 @@ HTTP で接続する場合、トークンは `~/.mv-ai-bridge/token` にあり�
 | `checkpoint` | メモリ上のスナップショットを保存・読込・一覧・削除。ディスクのセーブスロットには触れません。 |
 | `input` | エンジンの生ボタン（`button`、`hold_ms`）。押下時間を正確に指定できます。`effect.effective` は今回の押下で実際に変化があったか（独自ウィンドウのカーソル移動を含む）を示し、`effect.window` は押下後にカーソルを持つウィンドウと `index` / `selected` を返します。メッセージ中にメニューを押すなど作用できない場合は `reason: "input_swallowed"` と `blocked_by` を返します。セーブ画面でスロット未選択のまま `ok` を押すと `save_slot_not_chosen` を返します。 |
 | `log` | ポーリングされたイベントログ。メッセージ、選択肢、マップ移動、シーン切り替え、戦闘開始と終了、パーティと敵の状態・装備変化。セリフに要求や手がかり（「〜が必要」「〜しなければ」など）が出た場合は `hint` エントリも記録します。カットシーンがシーン切り替えなしで同じマップ内のプレイヤー位置を変えた場合は `transfer_by_event`（`from`、`to`、実行中のイベント `event_id`）を記録するので、古い座標目標が無効になったことが分かります。 |
-| `game_data` | 読み取り専用のデータベース・進行状況参照。`kind: "switches"` / `"variables"` は既定で名前のある項目だけを返します（`id`、`name`、現在値）。`all: true` で名前のない項目も含め、`ids` で番号を指定できます。名前のあるスイッチ／変数は通常クエストやストーリー状態を表します。`kind: "items"` / `"weapons"` / `"armors"` / `"skills"` / `"enemies"` / `"states"` は `ids` で正確に取得するか、`query` で名前・説明・注釈を検索します。スキルは対象範囲、命中/ダメージ種別、属性、効果を含みます。敵は基本パラメータ、経験値/ゴールド、ドロップ、データベース上の行動パターン、特徴を返します。ステートは行動制限、解除条件、メッセージ、特徴を返します。これはデータベース定義であり、プラグインによる実行時変更までは保証しません。`ids` と `query` が無い場合は id/名前の索引を返します。`kind: "shop"` は `event_id` とともに使い、そのショップイベントの商品を種別、id、名前、実際の価格で返します。`302` と続く `605` の商品をまとめて読み、商品を持つ全ページ（`pages[]`：`page_index`、`active`、`trigger`、`conditions`、そのページの商品）を返すので、条件付きページの品揃えも見えます。`effect.goods` は有効ページに商品があればそれ、無ければ商品を持つ最初のページです。`effect.page` と `effect.source`（`active_page` / `other_page`）が取得元を示します。スクリプトで設定され、ショップ命令に現れない商品は見えません。 |
+| `game_data` | 読み取り専用のデータベース・進行状況参照。`kind: "switches"` / `"variables"` は既定で名前のある項目だけを返します（`id`、`name`、現在値）。`all: true` で名前のない項目も含め、`ids` で番号を指定できます。名前のあるスイッチ／変数は通常クエストやストーリー状態を表します。`kind: "items"` / `"weapons"` / `"armors"` / `"skills"` / `"enemies"` / `"states"` / `"actors"` / `"classes"` は `ids` で正確に取得するか、`query` で名前・説明・注釈を検索します。スキルは対象範囲、命中/ダメージ種別、属性、効果を含みます。敵は基本パラメータ、経験値/ゴールド、ドロップ、データベース上の行動パターン、特徴を返します。ステートは行動制限、解除条件、メッセージ、特徴を返します。アクターは職業・レベル・初期装備、クラスは lv1/50/99 でサンプリングしたパラメータ曲線とスキル習得を返します。これはデータベース定義であり、プラグインによる実行時変更までは保証しません。`ids` と `query` が無い場合は id/名前の索引を返します。`kind: "shop"` は `event_id` とともに使い、そのショップイベントの商品を種別、id、名前、実際の価格で返します。`302` と続く `605` の商品をまとめて読み、商品を持つ全ページ（`pages[]`：`page_index`、`active`、`trigger`、`conditions`、そのページの商品）を返すので、条件付きページの品揃えも見えます。`effect.goods` は有効ページに商品があればそれ、無ければ商品を持つ最初のページです。`effect.page` と `effect.source`（`active_page` / `other_page`）が取得元を示します。スクリプトで設定され、ショップ命令に現れない商品は見えません。 |
 | `note` | ブリッジ側マシン上の永続ノート。ゲームタイトルごとに管理。書き込みはアトミックで、直前のコピーを保持します。ファイルが壊れている場合は `warnings` で報告し、破損コピーを保存したうえで可能ならバックアップから復元します。key `objective` の値は毎回の `observe` に含まれます。例：`{"action":"set","key":"objective","text":"2000G を貯めてギルドに登録する。街を出る前に武器を買う"}`。 |
 | `progress` | 決定論的に進行できるゲーム処理を、次の判断ポイントまで進めます。通常の会話や戦闘ログ/勝利処理は進めますが、選択肢、戦闘コマンド、メニュー/カスタム UI、安定したマップでは停止します。選択や戦闘行動、移動先を代わりに決めることはありません。 |
 | `playthrough` | ゲームタイトルと `campaign_id` ごとの構造化された永続キャンペーン。最終目標、段階目標、検証済みの事実/ルール、仮説、失敗した方法、試行履歴、次の手順を保存します。`resume` は記録を復元し、ゲーム接続中なら最新状態も取得します。`update` は項目を更新し、`append` は知識や戦略の記録を追加します。 |
@@ -236,7 +239,7 @@ Agent Skills 形式に対応するクライアントでは、`skills/rpgmaker-mv
 | `bad_scene` | そのアクションはマップ（または特定のシーン）でのみ動作し、現在のシーンが異なる。`effect.scene` がシーン名を示します。 |
 | `not_on_map` | シーンはマップに見えるが、利用可能なマップデータが見つからない。通常は `Map###.json` の欠落や破損です。 |
 | `needs_command` | 戦闘中にコマンド／対象ウィンドウが待機している状態で `advance` を呼んだ。先に `battle` でコマンドを出してください。 |
-| `save_slot_not_chosen` | セーブ画面で `select` によりスロットを選ぶ前に `ok` を押した。 |
+| `save_slot_not_chosen` | セーブ画面で `select` によりスロットを選ぶ前、またはカーソルが選択スロットから移動した後に `ok` を押した。 |
 | `input_swallowed` | 現在そのボタンは作用できない。`blocked_by` が画面を占有しているもの（メッセージ、イベント、無効なウィンドウ）を示します。 |
 
 その他の理由（`blocked`、`threat_nearby`、`busy`、`unreachable` など）はアクション固有の結果で、各アクションの説明に記載しています。
@@ -261,7 +264,7 @@ Agent Skills 形式に対応するクライアントでは、`skills/rpgmaker-mv
 NW.js にはプレイヤー向けのコンソールがないため、プラグインのパラメータ `Debug` の出力は実際のプレイでは
 ほとんど見えません。`LogFile` にパス（例：`www/mv-ai-bridge.log`、相対パスはゲームの作業ディレクトリ基準）を
 設定すると、同じ診断情報をファイルへ書き出します：接続、各コマンドと引数、ジョブ終了時の状態とエラー。
-`true` は `www/mv-ai-bridge.log` の短縮形です。ファイルは追記のみで、ローテーションは行いません。
+`true` は MV では `www/mv-ai-bridge.log`、MZ では `mv-ai-bridge.log` の短縮形です。ファイルは追記のみで、ローテーションは行いません。
 
 ### 思考中のフリーズ
 
@@ -354,8 +357,8 @@ NW.js にはプレイヤー向けのコンソールがないため、プラグ�
 
 ## アンインストール
 
-1. `www/js/plugins/MV_AI_Bridge.js` を削除します。
-2. `www/js/plugins.js` から `MV_AI_Bridge` のエントリを削除するか、`www/js/plugins.js.mv-ai-bridge.bak` で上書きします。
+1. プラグインフォルダ（MV は `www/js/plugins/`、MZ は `js/plugins/`）から `MV_AI_Bridge.js` を削除します。
+2. `plugins.js` から `MV_AI_Bridge` のエントリを削除するか、`plugins.js.mv-ai-bridge.bak` で上書きします。
 3. トークン、セッションファイル、ノートも消す場合は `~/.mv-ai-bridge/` を削除します。
 
 Steam の「ゲームファイルの整合性を検証」は `plugins.js` を復元するため、結果的にエントリも消えます。
@@ -388,6 +391,7 @@ node test/live.js observe '{}'   # 実行中のブリッジへ 1 回だけ呼び
 `test/live.js` は `~/.mv-ai-bridge/session.json` を読み、ツールを 1 つ呼び出します。
 手動用のツールであり、`npm test` には含まれません。
 
+MZ 対応は `npm test` の MZ 形式ランタイムスタブ（サブウィンドウ配置、セーブ情報、TPB フラグ、インストール配置）で検証済みですが、実機の MZ ゲームでは未確認です。最初の MZ セッションは検証として扱ってください。
 RPG Maker MV 1.6.1 で 3 つのプロジェクトを実機確認済みです。127 個の独自プラグインファイルを持ち、ブリッジは `plugins.js` の末尾に登録
 （独自のメッセージ・戦闘・メニューシステム）した日本語の商用ゲーム、中国語の同人ゲーム、そして台詞の一部を画像で描く
 中国語ローカライズ版の商用タイトルです。
@@ -399,9 +403,9 @@ RPG Maker MV 1.6.1 で 3 つのプロジェクトを実機確認済みです。1
 - **ラップではなく丸ごと置き換えるプラグイン。** プラグインは最後に読み込む必要があります。
   `Input._currentState` への書き込みで入力を仮想化し、`SceneManager.updateMain` / `SceneManager.updateScene` を
   フックします。これらのシンボルを元の実装を呼ばずに置き換えるプラグインがあると、移動やフリーズが壊れます。
-- **プロジェクト構成。** `install` は `www/js/plugins.js` と `www/js/plugins/` を前提とします。
-  ランタイムがルート直下（`Game.exe` の隣に `js/`、`data/`）にある場合や、Enigma などで暗号化されている場合は、
-  プラグインを手動でコピーし、`plugins.js` に手動でエントリを追加してください。
+- **プロジェクト構成。** `install` は `www/js/plugins.js`（MV）または `js/plugins.js`（MZ、ルート配置の MV も可）を前提とします。
+  Enigma などで暗号化されている場合は、プラグインを手動でコピーし、`plugins.js` に手動でエントリを追加してください。
+- **MZ のタイムプログレスバトル（TPB）。** TPB 戦闘は `battle.tpb` として報告され、同じコマンドウィンドウで操作しますが、コマンドはゲージ順に 1 人ずつ届きます。この経路はスタブ検証のみで実機未確認です。MZ のオートセーブスロット（id 0）は標準ウィンドウと同様に一覧へ出ません。
 - **1 つのブリッジにつき 1 つのゲーム。** 1 プロセスが同時に接続できるゲームは 1 つです。
   2 つ目のゲームを同時に動かすには、そのゲームを別の `--port` でインストールし、同じポートで 2 つ目の
   ブリッジを起動します。

@@ -44,8 +44,12 @@ export function installPlugin(gameDir: string, port: number, debug = false): Ins
   const layout = findProject(gameDir);
   if (!layout) {
     throw new Error(
-      `Could not find www/js/plugins.js under ${gameDir}. Pass the game folder that contains Game.exe and www/.`,
+      `Could not find js/plugins.js under ${gameDir} (looked in www/js for MV and js for MZ). ` +
+        'Pass the game folder that contains Game.exe.',
     );
+  }
+  if (layout.ambiguous) {
+    throw new Error(layout.warning || 'Ambiguous game layout; refusing to guess which plugins.js the game loads.');
   }
   // Validate plugins.js before touching the game directory, so a malformed
   // list does not leave a copied plugin behind without a registration.

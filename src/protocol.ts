@@ -44,6 +44,8 @@ export interface Envelope {
 
 export interface GameInfo {
   title?: string;
+  /** 'MV' or 'MZ', detected by the plugin at runtime. Absent from old plugins. */
+  engine?: string;
   rpgmaker?: string;
   version?: string;
 }

@@ -1,11 +1,11 @@
 ---
 name: rpgmaker-mv-player
-description: Play existing RPG Maker MV games through the mv-ai-bridge MCP server. Use for autonomous exploration, story progression, combat, puzzle solving, campaign continuity, and evidence-based completion.
+description: Play existing RPG Maker MV and MZ games through the mv-ai-bridge MCP server. Use for autonomous exploration, story progression, combat, puzzle solving, campaign continuity, and evidence-based completion.
 ---
 
-# RPG Maker MV Player
+# RPG Maker MV/MZ Player
 
-Use the `mv-ai-bridge` MCP server to play the running RPG Maker MV game as a player. The objective is to make measurable progress toward the campaign goal and, by default, complete the main story. Treat the bridge as the authoritative source for game state and action results.
+Use the `mv-ai-bridge` MCP server to play the running RPG Maker MV or MZ game as a player. `state.engine` says which engine is connected. The objective is to make measurable progress toward the campaign goal and, by default, complete the main story. Treat the bridge as the authoritative source for game state and action results.
 
 ## Operating principles
 
@@ -36,7 +36,7 @@ At the beginning of each decision cycle:
    - `battle_command_required`: inspect `state.battle` and use `battle` for one deliberate command.
    - `map_action_required`: inspect the current objective, nearby events, quest markers, threats and route.
    - `map_ui_required` or `scene_action_required`: inspect visible windows and use `select`, `input`, `title`, or another appropriate tool.
-   - `number_input_required`: the current bridge has no dedicated numeric-entry action; inspect the game context and report/handle the limitation rather than guessing.
+   - `number_input_required`: work out the number from game context (a password, a price, a count), then enter it with `select` and `value`. Do not guess blindly; `message.number` shows the digit count.
    - `unreadable_message`: inspect `message.image_text` and `message.pictures`; if the text remains inaccessible, record the limitation.
    - `progress_budget_exhausted` or `scene_still_running`: call `observe`, then resume with a suitable budget. Do not assume the game is idle.
 4. Execute one meaningful action or a deliberately bounded sequence.

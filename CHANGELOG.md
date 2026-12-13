@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+- **Repository renamed** from `rpgmaker-mv-ai-bridge` to
+  `rpgmaker-ai-bridge`, now that MZ is supported. Installed identifiers are
+  unchanged: the plugin file stays `MV_AI_Bridge.js`, and the package, CLI
+  and `~/.mv-ai-bridge/` directory keep their names.
+- **RPG Maker MZ support.** One plugin file now serves MV and MZ: engine
+  detection, MZ message sub-windows (`_choiceListWindow`,
+  `_numberInputWindow`, `_eventItemWindow`), `DataManager.savefileInfo`,
+  async title-continue loading, MZ project layout in `install`/`doctor`
+  (`js/` at the game root), `@target MZ` plugin header, the MZ-only
+  `control` button, and a `battle.tpb` flag for time-progress battles.
+  `state.engine` and `/health` report which engine connected. Stub-tested;
+  not yet play-tested on a real MZ game.
+- **Number input.** `select` accepts `value` and enters the whole number
+  digit by digit; `observe` reports `message.number` while the window is
+  open. Previously this dead-ended in `number_input_not_supported`.
+- **`game_data` actors/classes**, including sampled class parameter curves
+  and skill learnings.
+- Fixes: message/log event context lost its event id (`_eventId` is a
+  number, not a function); `checkpoint delete` always reported
+  `existed: true`; `select` on a save screen confirmed and wrote the save
+  it was only supposed to focus — it now focuses only, and `input ok`
+  performs the overwrite.
+- Review fixes: `advance` stops at number-input and Select Item windows
+  instead of confirming their defaults; the save-screen `ok` authorization
+  is bound to the focused slot; number input waits for the window to
+  activate, re-taps a swallowed confirm, and does not confirm a chained
+  second input; title continue's load timeout is reachable (one tap, then
+  wait); `install` disambiguates dual MV/MZ layouts by core script and
+  refuses when neither identifies its engine; MZ `battle.turn` reads
+  `$gameTroop.turnCount()`; `message.number` is only present during
+  number input.
+
 ## v0.3.1
 
 Fixes `progress` stopping on closed map-scene window shells and the display-only

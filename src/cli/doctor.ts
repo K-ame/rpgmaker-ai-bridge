@@ -36,10 +36,17 @@ export async function doctor(gameDir?: string): Promise<CheckLine[]> {
   if (!layout) {
     lines.push({
       level: 'warn',
-      text: `No www/js/plugins.js under ${dir}. Run from the game folder or pass one to \`mv-ai-bridge doctor <gameDir>\`.`,
+      text: `No js/plugins.js under ${dir} (looked in www/js for MV and js for MZ). Run from the game folder or pass one to \`mv-ai-bridge doctor <gameDir>\`.`,
     });
   } else {
-    lines.push({ level: 'ok', text: `Game project: ${layout.wwwDir}` });
+    lines.push({
+      level: layout.engine === 'unknown' ? 'warn' : 'ok',
+      text:
+        layout.engine === 'unknown'
+          ? `Game project: ${layout.runtimeDir} (no rpg_core.js/rmmz_core.js found; engine unknown)`
+          : `Game project: ${layout.runtimeDir} (RPG Maker ${layout.engine})`,
+    });
+    if (layout.warning) lines.push({ level: 'warn', text: layout.warning });
     const dest = path.join(layout.pluginsDir, `${PLUGIN_NAME}.js`);
     lines.push({
       level: fs.existsSync(dest) ? 'ok' : 'fail',

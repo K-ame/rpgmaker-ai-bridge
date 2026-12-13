@@ -620,8 +620,8 @@ function progressDecision(state: GameState | null): Record<string, unknown> | nu
     if (waitingFor === 'number') {
       return {
         type: 'number_input_required',
-        next_tool: null,
-        hint: 'The current bridge does not provide a dedicated numeric-input action.',
+        next_tool: 'select',
+        hint: 'Work out the number from game context, then enter it with select and value.',
       };
     }
     if (waitingFor === 'item') {

@@ -2,6 +2,30 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
+## 未发布
+
+- **仓库改名**：由 `rpgmaker-mv-ai-bridge` 改为 `rpgmaker-ai-bridge`，因为现在
+  也支持 MZ。已安装的标识不变：插件文件仍为 `MV_AI_Bridge.js`，包名、CLI 与
+  `~/.mv-ai-bridge/` 目录保持原名。
+- **支持 RPG Maker MZ。** 同一个插件文件兼容 MV 与 MZ：引擎检测、MZ 消息子窗口
+  （`_choiceListWindow`、`_numberInputWindow`、`_eventItemWindow`）、
+  `DataManager.savefileInfo`、标题继续游戏的异步读档、`install`/`doctor` 的 MZ
+  工程布局（游戏根目录 `js/`）、`@target MZ` 插件头、MZ 专属 `control` 按键，
+  以及时间进度战斗的 `battle.tpb` 标记。`state.engine` 与 `/health` 会报告连接的
+  引擎。目前为 stub 测试，尚未在真实 MZ 游戏上实测。
+- **数字输入。** `select` 接受 `value` 并逐位输入整个数字；窗口打开时 `observe`
+  报告 `message.number`。此前这里会死在 `number_input_not_supported`。
+- **`game_data` 新增 actors/classes**，包括采样的职业参数曲线与技能习得。
+- 修复：消息/日志事件上下文丢失 event id（`_eventId` 是数字不是函数）；
+  `checkpoint delete` 恒报 `existed: true`；存档界面 `select` 会直接确认并写入
+  本应只聚焦的存档——现在只聚焦，由 `input ok` 执行覆盖。
+- 复核修复：`advance` 在数字输入与选择道具窗口前停下，不再确认其默认值；
+  存档界面的 `ok` 授权绑定聚焦的槽位；数字输入等待窗口激活、重按被吞掉的
+  确认、且不确认紧接着的第二个数字输入；标题继续游戏的读档超时可达
+  （只按一次，然后等待）；`install` 按核心脚本区分 MV/MZ 双布局，
+  两边都无法识别引擎时拒绝写入；MZ 的 `battle.turn` 改读
+  `$gameTroop.turnCount()`；`message.number` 只在数字输入期间出现。
+
 ## v0.3.1
 
 修复 `progress` 在地图场景将已关闭窗口空壳和仅用于显示名称的 `Window_NameBox` 误判为需要操作的 UI。仍会在地图窗口处于打开或激活状态时停下，以便 Agent 处理选项、数字输入、道具选择、菜单和自定义 UI。

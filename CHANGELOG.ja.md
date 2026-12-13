@@ -2,6 +2,38 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
+## 未リリース
+
+- **リポジトリ名を変更**：MZ 対応に伴い `rpgmaker-mv-ai-bridge` から
+  `rpgmaker-ai-bridge` へ。インストール済みの識別子は不変：プラグインファイルは
+  `MV_AI_Bridge.js` のまま、パッケージ名・CLI・`~/.mv-ai-bridge/` も従来どおり。
+- **RPG Maker MZ 対応。** 1 つのプラグインファイルで MV と MZ の両方に対応：
+  エンジン検出、MZ のメッセージサブウィンドウ（`_choiceListWindow`、
+  `_numberInputWindow`、`_eventItemWindow`）、`DataManager.savefileInfo`、
+  タイトル「つづきから」の非同期ロード、`install`/`doctor` の MZ プロジェクト
+  配置（ゲームルートの `js/`）、`@target MZ` ヘッダ、MZ 専用 `control` ボタン、
+  タイムプログレスバトルの `battle.tpb` フラグ。`state.engine` と `/health` が
+  接続中のエンジンを報告します。スタブ検証済みで、実機 MZ では未確認です。
+- **数値入力。** `select` が `value` を受け取り、数値全体を桁ごとに入力します。
+  ウィンドウ表示中は `observe` が `message.number` を報告します。従来は
+  `number_input_not_supported` で行き止まりでした。
+- **`game_data` に actors/classes を追加**（サンプリングしたクラスパラメータ
+  曲線とスキル習得を含む）。
+- 修正：メッセージ／ログのイベントコンテキストで event id が失われていた
+  （`_eventId` は関数ではなく数値）；`checkpoint delete` が常に
+  `existed: true` を返していた；セーブ画面の `select` がフォーカスすべき
+  スロットを確定して書き込んでいた——現在はフォーカスのみで、上書きは
+  `input ok` が行います。
+- レビュー修正：`advance` が数値入力・アイテム選択ウィンドウで停止し、
+  デフォルトを確定しなくなりました。セーブ画面の `ok` 認可はフォーカスした
+  スロットに束縛されます。数値入力はウィンドウの有効化を待ち、飲み込まれた
+  確定を押し直し、連続する 2 つ目の入力を確定しません。タイトル
+  「つづきから」のロードタイムアウトが到達可能になりました（1 回押して待つ）。
+  `install` はコアスクリプトで MV/MZ 両配置を判別し、どちらもエンジンを
+  特定できない場合は書き込みを拒否します。MZ の `battle.turn` は
+  `$gameTroop.turnCount()` を読みます。`message.number` は数値入力中のみ
+  現れます。
+
 ## v0.3.1
 
 マップシーンの閉じたウィンドウと表示専用の `Window_NameBox` によって `progress` が停止する問題を修正しました。開いている、またはアクティブなマップウィンドウでは停止し、選択肢、数値入力、アイテム選択、メニュー、カスタム UI の操作を Agent に引き継ぎます。

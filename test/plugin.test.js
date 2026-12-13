@@ -32,6 +32,7 @@ FakeWebSocket.instances = [];
 class Scene_Map {}
 class Scene_Battle {}
 class Scene_Gameover {}
+class Scene_Save {}
 
 function loadPlugin({ params = {}, files = {}, env = {} } = {}) {
   FakeWebSocket.instances = [];
@@ -94,6 +95,7 @@ function loadPlugin({ params = {}, files = {}, env = {} } = {}) {
     Scene_Map,
     Scene_Battle,
     Scene_Gameover,
+    Scene_Save,
   };
   ctx.window = ctx;
   ctx.global = ctx;
@@ -412,9 +414,11 @@ test('log records a same-map jump as transfer_by_event', () => {
 
 function showMessage(ctx, text, extra = {}) {
   ctx.$gameMessage = { isBusy: () => true, _texts: [text], _choices: [], ...extra };
+  // Stock MV/MZ: _eventId is a number, eventId() is the accessor.
   ctx.$gameMap._interpreter = {
     isRunning: () => true,
-    _eventId: () => 7,
+    _eventId: 7,
+    eventId: () => 7,
     _index: 42,
   };
 }
@@ -937,4 +941,491 @@ test('observe summarises the inventory with key items first', () => {
   assert.deepEqual(inventory.items, [{ id: 1, name: 'Potion', count: 3 }]);
   assert.equal(inventory.key_items_total, 1);
   assert.equal(inventory.items_total, 1);
+});
+
+test('checkpoint delete reports whether the checkpoint existed', () => {
+  const { connect, command } = loadPlugin();
+  const ws = connect();
+  command(ws, 'checkpoint', { action: 'save', id: 'a' });
+  assert.equal(command(ws, 'checkpoint', { action: 'delete', id: 'a' }).effect.existed, true);
+  assert.equal(command(ws, 'checkpoint', { action: 'delete', id: 'a' }).effect.existed, false);
+  assert.equal(command(ws, 'checkpoint', { action: 'delete', id: 'nope' }).effect.existed, false);
+});
+
+test('select on a save screen focuses the slot without pressing ok', async () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  const scene = new Scene_Save();
+  let cursor = 0;
+  const win = {
+    constructor: { name: 'Window_SavefileList' },
+    _mode: 'save',
+    visible: true,
+    active: true,
+    isOpen: () => true,
+    index: () => cursor,
+    maxCols: () => 1,
+    maxItems: () => 20,
+  };
+  scene._listWindow = win;
+  scene._windowLayer = { children: [win] };
+  ctx.SceneManager._scene = scene;
+
+  // A bare ok is refused until a slot has been focused.
+  const refused = command(ws, 'input', { button: 'ok' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, 'save_slot_not_chosen');
+
+  // select moves the cursor onto the slot; it must not confirm the write.
+  const reply = command(ws, 'select', { index: 0 });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.effect.focused, true);
+  assert.equal(reply.effect.slot, 0);
+  ctx.SceneManager.updateMain();
+  assert.notEqual(ctx.Input._currentState.ok, true);
+
+  // Now that the slot is focused, input ok is allowed through. It is an
+  // async job, so drive frames until its reply lands.
+  ws.onmessage({ data: JSON.stringify({ t: 'cmd', id: 99, action: 'input', args: { button: 'ok' } }) });
+  for (let i = 0; i < 20 && !ws.sent.some((m) => m.t === 'reply' && m.id === 99); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    ctx.SceneManager.updateMain();
+  }
+  const allowed = ws.sent.find((m) => m.t === 'reply' && m.id === 99);
+  assert.ok(allowed, 'input ok never replied');
+  assert.notEqual(allowed.result.reason, 'save_slot_not_chosen');
+  cursor = 1;
+});
+
+test('select enters a whole number into the number-input window', async () => {
+  const { ctx, connect } = loadPlugin();
+  const ws = connect();
+  let number = 0;
+  let cursor = 0;
+  let confirmed = null;
+  const win = {
+    constructor: { name: 'Window_NumberInput' },
+    active: true,
+    visible: true,
+    _maxDigits: 3,
+    isOpen: () => true,
+    number: () => number,
+    index: () => cursor,
+  };
+  ctx.$gameMessage = {
+    isBusy: () => confirmed === null,
+    isChoice: () => false,
+    isItemChoice: () => false,
+    isNumberInput: () => confirmed === null,
+    numberInputMaxDigits: () => 3,
+    numberInputVariableId: () => 12,
+    _texts: ['暗証番号は？'],
+    _choices: [],
+  };
+  ctx.SceneManager._scene._messageWindow = { _numberWindow: win, isOpen: () => true, isHidden: () => false };
+
+  ws.onmessage({ data: JSON.stringify({ t: 'cmd', id: 77, action: 'select', args: { value: 407 } }) });
+
+  // Simulate the engine: a rising edge on a virtual button moves the cursor
+  // or changes the digit (with wraparound), ok confirms and closes.
+  const prev = {};
+  const setDigit = (delta) => {
+    const digits = String(number).padStart(3, '0').split('');
+    digits[cursor] = String((Number(digits[cursor]) + delta + 10) % 10);
+    number = Number(digits.join(''));
+  };
+  let reply = null;
+  for (let i = 0; i < 200 && !reply; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    ctx.SceneManager.updateMain();
+    const state = ctx.Input._currentState;
+    for (const btn of ['up', 'down', 'left', 'right', 'ok']) {
+      if (state[btn] && !prev[btn]) {
+        if (btn === 'up') setDigit(1);
+        else if (btn === 'down') setDigit(-1);
+        else if (btn === 'right') cursor = Math.min(2, cursor + 1);
+        else if (btn === 'left') cursor = Math.max(0, cursor - 1);
+        else if (btn === 'ok') confirmed = number;
+      }
+      prev[btn] = !!state[btn];
+    }
+    reply = ws.sent.find((m) => m.t === 'reply' && m.id === 77);
+  }
+  assert.ok(reply, 'select never replied');
+  assert.equal(confirmed, 407);
+  assert.equal(reply.result.ok, true);
+  assert.equal(reply.result.effect.selected, 407);
+  assert.equal(reply.result.effect.max_digits, 3);
+});
+
+test('select without a value explains the number input instead of guessing', () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  ctx.$gameMessage = {
+    isBusy: () => true,
+    isChoice: () => false,
+    isItemChoice: () => false,
+    isNumberInput: () => true,
+    numberInputMaxDigits: () => 4,
+    numberInputVariableId: () => 3,
+    _texts: [],
+    _choices: [],
+  };
+  ctx.SceneManager._scene._messageWindow = {
+    _numberWindow: { active: true, _maxDigits: 4, number: () => 0, index: () => 0, isOpen: () => true },
+    isOpen: () => true,
+    isHidden: () => false,
+  };
+  const reply = command(ws, 'select', { index: 1 });
+  assert.equal(reply.ok, false);
+  assert.equal(reply.reason, 'number_input_needs_value');
+  assert.deepEqual(reply.effect.message.number, { value: 0, max_digits: 4, variable_id: 3 });
+});
+
+test('game_data reads actors and classes', () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  ctx.$dataSkills = [null, { id: 1, name: 'Attack' }, { id: 2, name: 'Heal' }];
+  ctx.$dataClasses = [
+    null,
+    {
+      id: 1,
+      name: 'Hero',
+      expParams: [30, 20, 30, 30],
+      params: Array.from({ length: 8 }, (_, i) => Array.from({ length: 100 }, (_, lv) => lv * (i + 1))),
+      learnings: [{ level: 3, skillId: 2, note: '' }],
+      traits: [{ code: 22, dataId: 0, value: 0.05 }],
+    },
+  ];
+  ctx.$dataActors = [
+    null,
+    {
+      id: 1,
+      name: 'Alex',
+      nickname: 'Al',
+      classId: 1,
+      initialLevel: 1,
+      maxLevel: 99,
+      characterName: 'Actor1',
+      faceName: 'Actor1',
+      equips: [1, 0, 0, 0, 0],
+      traits: [],
+    },
+  ];
+
+  const actor = command(ws, 'game_data', { kind: 'actors', ids: [1] }).effect.entries[0];
+  assert.equal(actor.class_name, 'Hero');
+  assert.equal(actor.nickname, 'Al');
+  assert.deepEqual(actor.equips, [1, 0, 0, 0, 0]);
+
+  const cls = command(ws, 'game_data', { kind: 'classes', ids: [1] }).effect.entries[0];
+  assert.deepEqual(cls.params.mhp, { lv1: 1, lv50: 50, lv99: 99 });
+  assert.deepEqual(cls.learnings, [{ level: 3, skill_id: 2, skill_name: 'Heal', note: null }]);
+  assert.equal(cls.traits[0].name, 'xparam');
+});
+
+test('advance stops at a number input instead of confirming the default', () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  ctx.$gameMessage = {
+    isBusy: () => true,
+    isChoice: () => false,
+    isItemChoice: () => false,
+    isNumberInput: () => true,
+    numberInputMaxDigits: () => 3,
+    numberInputVariableId: () => 12,
+    _texts: ['暗証番号は？'],
+    _choices: [],
+  };
+  ctx.SceneManager._scene._messageWindow = {
+    _numberWindow: { active: true, visible: true, _maxDigits: 3, number: () => 0, index: () => 0, isOpen: () => true },
+    isOpen: () => true,
+    isHidden: () => false,
+  };
+
+  const reply = command(ws, 'advance', { page_delay_ms: 0 });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.effect.stop, 'number_input');
+  assert.deepEqual(reply.effect.pages, ['暗証番号は？']);
+  assert.equal(reply.effect.message.number.value, 0);
+  // No ok tap may be in flight: it would submit the default 0.
+  ctx.SceneManager.updateMain();
+  assert.notEqual(ctx.Input._currentState.ok, true);
+});
+
+test('advance stops at a Select Item window instead of confirming the first item', () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  ctx.$gameMessage = {
+    isBusy: () => true,
+    isChoice: () => false,
+    isItemChoice: () => true,
+    isNumberInput: () => false,
+    _texts: ['どれを使う？'],
+    _choices: [],
+  };
+  ctx.SceneManager._scene._messageWindow = {
+    _itemWindow: {
+      active: true,
+      visible: true,
+      _data: [{ id: 7, name: 'Old Key' }],
+      isOpen: () => true,
+      index: () => 0,
+    },
+    isOpen: () => true,
+    isHidden: () => false,
+  };
+
+  const reply = command(ws, 'advance', { page_delay_ms: 0 });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.effect.stop, 'item_input');
+  assert.deepEqual(reply.effect.pages, ['どれを使う？']);
+  ctx.SceneManager.updateMain();
+  assert.notEqual(ctx.Input._currentState.ok, true);
+});
+
+test('save-screen ok authorization is bound to the focused slot', async () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  const scene = new Scene_Save();
+  let cursor = 0;
+  const win = {
+    constructor: { name: 'Window_SavefileList' },
+    _mode: 'save',
+    visible: true,
+    active: true,
+    isOpen: () => true,
+    index: () => cursor,
+    maxCols: () => 1,
+    maxItems: () => 20,
+  };
+  scene._listWindow = win;
+  scene._windowLayer = { children: [win] };
+  ctx.SceneManager._scene = scene;
+
+  assert.equal(command(ws, 'select', { index: 0 }).effect.focused, true);
+
+  // Moving the cursor after focusing must not carry the authorization:
+  // ok on slot 5 is refused even though slot 0 was chosen.
+  cursor = 5;
+  const refused = command(ws, 'input', { button: 'ok' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, 'save_slot_not_chosen');
+  assert.equal(refused.effect.slot, 5);
+  assert.equal(refused.effect.focused_slot, 0);
+  ctx.SceneManager.updateMain();
+  assert.notEqual(ctx.Input._currentState.ok, true);
+
+  // Back on the focused slot, ok goes through exactly once.
+  cursor = 0;
+  ws.onmessage({ data: JSON.stringify({ t: 'cmd', id: 98, action: 'input', args: { button: 'ok' } }) });
+  for (let i = 0; i < 20 && !ws.sent.some((m) => m.t === 'reply' && m.id === 98); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    ctx.SceneManager.updateMain();
+  }
+  const allowed = ws.sent.find((m) => m.t === 'reply' && m.id === 98);
+  assert.ok(allowed, 'input ok never replied');
+  assert.notEqual(allowed.result.reason, 'save_slot_not_chosen');
+
+  // The marker was consumed by the write; a second ok needs a fresh select.
+  const again = command(ws, 'input', { button: 'ok' });
+  assert.equal(again.ok, false);
+  assert.equal(again.reason, 'save_slot_not_chosen');
+});
+
+// Drives a select-number-input job against a stub engine. `engine(btn, state)`
+// runs on each rising edge of a virtual button and mutates `state`
+// ({number, cursor, variableId, confirmed}); the window reads from it.
+async function runNumberSelect({ value, maxDigits = 3, start = 0, active = true, activateAfterMs = null, engine }) {
+  const { ctx, connect } = loadPlugin();
+  const ws = connect();
+  const state = { number: start, cursor: 0, variableId: 12, confirmed: null, okEdges: 0, digitEdges: 0 };
+  const win = {
+    constructor: { name: 'Window_NumberInput' },
+    active,
+    visible: true,
+    _maxDigits: maxDigits,
+    isOpen: () => true,
+    number: () => state.number,
+    index: () => state.cursor,
+  };
+  state.win = win;
+  ctx.$gameMessage = {
+    isBusy: () => state.confirmed === null,
+    isChoice: () => false,
+    isItemChoice: () => false,
+    isNumberInput: () => state.confirmed === null,
+    numberInputMaxDigits: () => maxDigits,
+    numberInputVariableId: () => state.variableId,
+    _texts: ['暗証番号は？'],
+    _choices: [],
+  };
+  ctx.SceneManager._scene._messageWindow = { _numberWindow: win, isOpen: () => true, isHidden: () => false };
+
+  if (activateAfterMs !== null) setTimeout(() => { win.active = true; }, activateAfterMs);
+  ws.onmessage({ data: JSON.stringify({ t: 'cmd', id: 55, action: 'select', args: { value } }) });
+  const prev = {};
+  let reply = null;
+  for (let i = 0; i < 240 && !reply; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    ctx.SceneManager.updateMain();
+    const input = ctx.Input._currentState;
+    for (const btn of ['up', 'down', 'left', 'right', 'ok']) {
+      if (input[btn] && !prev[btn]) {
+        if (btn === 'ok') state.okEdges++;
+        else state.digitEdges++;
+        engine(btn, state);
+      }
+      prev[btn] = !!input[btn];
+    }
+    reply = ws.sent.find((m) => m.t === 'reply' && m.id === 55);
+  }
+  assert.ok(reply, 'select never replied');
+  return { reply: reply.result, state, ctx };
+}
+
+function stockNumberEngine(btn, state) {
+  if (!state.win.active) return; // taps are swallowed while text is typing
+  const digits = String(state.number).padStart(state.win._maxDigits, '0').split('');
+  if (btn === 'up') digits[state.cursor] = String((Number(digits[state.cursor]) + 1) % 10);
+  else if (btn === 'down') digits[state.cursor] = String((Number(digits[state.cursor]) + 9) % 10);
+  else if (btn === 'right') state.cursor = Math.min(state.win._maxDigits - 1, state.cursor + 1);
+  else if (btn === 'left') state.cursor = Math.max(0, state.cursor - 1);
+  else if (btn === 'ok') state.confirmed = state.number;
+  state.number = Number(digits.join(''));
+}
+
+test('number input waits for window activation when the value already matches', async () => {
+  // The regression: value equals target while the text is still typing, the
+  // first ok was swallowed by the inactive window and the job hung.
+  const { reply, state } = await runNumberSelect({
+    value: 407,
+    start: 407,
+    active: false,
+    activateAfterMs: 400,
+    engine: stockNumberEngine,
+  });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.effect.selected, 407);
+  assert.equal(state.confirmed, 407);
+  assert.equal(state.okEdges, 1);
+});
+
+test('number input sends no digit taps while the window is inactive', async () => {
+  let edgesWhileInactive = 0;
+  const { reply, state } = await runNumberSelect({
+    value: 12,
+    start: 0,
+    active: false,
+    activateAfterMs: 500,
+    engine: (btn, st) => {
+      if (!st.win.active) edgesWhileInactive++;
+      stockNumberEngine(btn, st);
+    },
+  });
+  assert.equal(edgesWhileInactive, 0);
+  assert.equal(reply.ok, true);
+  assert.equal(state.confirmed, 12);
+});
+
+test('number input re-taps ok when the confirm tap is swallowed', async () => {
+  let swallowed = false;
+  const { reply, state } = await runNumberSelect({
+    value: 55,
+    start: 55,
+    engine: (btn, st) => {
+      if (btn === 'ok' && !swallowed) {
+        swallowed = true; // window stays active with the target value
+        return;
+      }
+      stockNumberEngine(btn, st);
+    },
+  });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.effect.selected, 55);
+  assert.equal(state.confirmed, 55);
+  assert.equal(state.okEdges, 2);
+});
+
+test('number input does not confirm a chained second input', async () => {
+  const { reply, state } = await runNumberSelect({
+    value: 55,
+    start: 55,
+    engine: (btn, st) => {
+      if (btn === 'ok') {
+        // First input accepted; a second one opens immediately for another
+        // variable with its own default. Confirming again would submit 0.
+        st.variableId = 13;
+        st.number = 0;
+        return;
+      }
+      stockNumberEngine(btn, st);
+    },
+  });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.effect.selected, 55);
+  assert.equal(state.okEdges, 1);
+  assert.equal(state.confirmed, null);
+});
+
+test('number input wraps a digit downward when that is shorter', async () => {
+  const seen = [];
+  const { reply, state } = await runNumberSelect({
+    value: 9,
+    maxDigits: 1,
+    start: 0,
+    engine: (btn, st) => {
+      seen.push(btn);
+      stockNumberEngine(btn, st);
+    },
+  });
+  assert.equal(reply.ok, true);
+  assert.equal(state.confirmed, 9);
+  assert.deepEqual(seen, ['down', 'ok']);
+});
+
+test('title continue taps once on the load scene, then times out instead of re-tapping', () => {
+  const { ctx, connect } = loadPlugin();
+  const ws = connect();
+  class Scene_Load {}
+  ctx.SceneManager._scene = new Scene_Load();
+  let fakeNow = 100000;
+  ctx.performance = { now: () => fakeNow };
+
+  ws.onmessage({ data: JSON.stringify({ t: 'cmd', id: 66, action: 'title', args: { action: 'continue' } }) });
+  let okEdges = 0;
+  let prevOk = false;
+  const frame = (advanceMs) => {
+    fakeNow += advanceMs;
+    ctx.SceneManager.updateMain();
+    const ok = !!ctx.Input._currentState.ok;
+    if (ok && !prevOk) okEdges++;
+    prevOk = ok;
+  };
+  frame(0);
+  // MZ load failure shape: scene stays 'load', window reactivates. The old
+  // code re-tapped ok every 1.5 s and the 8 s timeout was unreachable.
+  for (let i = 0; i < 40; i++) frame(500);
+  const reply = ws.sent.find((m) => m.t === 'reply' && m.id === 66);
+  assert.ok(reply, 'title continue never replied');
+  assert.equal(reply.result.status, 'partial');
+  assert.equal(reply.result.reason, 'load_timeout');
+  assert.equal(okEdges, 1);
+});
+
+test('message.number is only present during number input', () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  ctx.$gameMessage = {
+    isBusy: () => true,
+    isChoice: () => false,
+    isItemChoice: () => false,
+    isNumberInput: () => false,
+    _texts: ['こんにちは'],
+    _choices: [],
+  };
+  ctx.SceneManager._scene._messageWindow = { isOpen: () => true, isHidden: () => false };
+  const message = command(ws, 'state').effect.message;
+  assert.equal(message.waiting_for, 'ok');
+  assert.ok(!('number' in message), JSON.stringify(message));
 });

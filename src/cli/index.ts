@@ -67,7 +67,7 @@ function parsePort(value: string | boolean | undefined): number {
 
 const HELP = `mv-ai-bridge ${VERSION}
 
-Let an AI agent play an RPG Maker MV game through native MCP.
+Let an AI agent play an RPG Maker MV or MZ game through native MCP.
 
 Usage:
   mv-ai-bridge serve [--port 7321] [--host 127.0.0.1] [--stdio|--no-stdio]
@@ -84,8 +84,9 @@ serve:
   clean stdout.
 
 install:
-  Copies the plugin into <gameDir>/www/js/plugins/ and appends it to plugins.js.
-  A one-time backup is written to plugins.js.mv-ai-bridge.bak.
+  Copies the plugin into the game's plugin folder (www/js/plugins/ on MV,
+  js/plugins/ on MZ) and appends it to plugins.js. A one-time backup is
+  written to plugins.js.mv-ai-bridge.bak.
 
 Files:
   ~/.mv-ai-bridge/token         MCP bearer token
@@ -194,6 +195,7 @@ function install(args: ParsedArgs): void {
   const port = parsePort(args.flags.port);
   try {
     const result = installPlugin(gameDir, port, args.flags.debug === true);
+    if (result.layout.warning) log(`Warning: ${result.layout.warning}`);
     log(`Installed ${result.entry.name} into ${result.pluginPath}`);
     log(`Updated ${result.layout.pluginsJs}`);
     if (result.backupPath) log(`Backup written to ${result.backupPath}`);

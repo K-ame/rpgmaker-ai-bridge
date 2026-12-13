@@ -63,27 +63,87 @@ export function isProcessRunning(pid: number): boolean {
   }
 }
 
+export type Engine = 'MV' | 'MZ' | 'unknown';
+
 export interface ProjectLayout {
   gameDir: string;
-  wwwDir: string;
+  /** Folder holding js/ and data/: www/ on MV, the game root on MZ. */
+  runtimeDir: string;
   pluginsJs: string;
   pluginsDir: string;
+  engine: Engine;
+  /** Set when both layouts exist and one had to be chosen or refused. */
+  warning?: string;
+  /** Both layouts exist and neither identifies its engine: do not write. */
+  ambiguous?: boolean;
+}
+
+// MV ships its runtime under www/ (www/js/rpg_core.js); MZ puts it at the
+// game root (js/rmmz_core.js). A deployed MV game can also sit at the root,
+// so the core script name, not the folder, decides the engine.
+function detectEngine(runtimeDir: string): Engine {
+  if (fs.existsSync(path.join(runtimeDir, 'js', 'rmmz_core.js'))) return 'MZ';
+  if (fs.existsSync(path.join(runtimeDir, 'js', 'rpg_core.js'))) return 'MV';
+  return 'unknown';
 }
 
 export function findProject(gameDir: string): ProjectLayout | null {
-  const candidates = [path.join(gameDir, 'www'), gameDir];
-  for (const wwwDir of candidates) {
-    const pluginsJs = path.join(wwwDir, 'js', 'plugins.js');
+  const found: ProjectLayout[] = [];
+  for (const runtimeDir of [path.join(gameDir, 'www'), gameDir]) {
+    const pluginsJs = path.join(runtimeDir, 'js', 'plugins.js');
     if (fs.existsSync(pluginsJs)) {
-      return {
+      found.push({
         gameDir,
-        wwwDir,
+        runtimeDir,
         pluginsJs,
-        pluginsDir: path.join(wwwDir, 'js', 'plugins'),
-      };
+        pluginsDir: path.join(runtimeDir, 'js', 'plugins'),
+        engine: detectEngine(runtimeDir),
+      });
     }
   }
-  return null;
+  if (!found.length) return null;
+  if (found.length === 1) return found[0];
+
+  // Both www/js/plugins.js and js/plugins.js exist: one is the game, the
+  // other is a leftover (an MZ project with a www/ web export, an MV
+  // project deployed at the root next to its www/ source). The core script
+  // name decides; folder order alone installed into the export.
+  const [www, root] = found;
+  const both = `both ${www.pluginsJs} and ${root.pluginsJs} exist`;
+  if (www.engine === 'unknown' && root.engine === 'unknown') {
+    return {
+      ...www,
+      ambiguous: true,
+      warning:
+        `Ambiguous game layout: ${both} and neither folder has rpg_core.js or rmmz_core.js ` +
+        'to identify the engine. Refusing to guess which one the game loads; ' +
+        'remove or rename the leftover layout, then re-run install.',
+    };
+  }
+  if (www.engine === 'unknown' || root.engine === 'unknown') {
+    const chosen = www.engine === 'unknown' ? root : www;
+    return {
+      ...chosen,
+      warning: `Game layout: ${both}; using ${chosen.pluginsJs} (RPG Maker ${chosen.engine}), the other has no core script.`,
+    };
+  }
+  if (www.engine !== root.engine) {
+    // The folder the user pointed at is a runnable game root; www/ is the
+    // export artifact. Prefer the root layout.
+    return {
+      ...root,
+      warning:
+        `Game layout: ${both} with different engines; using ${root.pluginsJs} ` +
+        `(RPG Maker ${root.engine}) and ignoring the www/ layout (RPG Maker ${www.engine}).`,
+    };
+  }
+  // Same engine in both places: MV's source layout is www/ (root is a
+  // deployment), MZ's source layout is the root (www/ is a web export).
+  const chosen = www.engine === 'MV' ? www : root;
+  return {
+    ...chosen,
+    warning: `Game layout: ${both} (RPG Maker ${chosen.engine}); using ${chosen.pluginsJs}.`,
+  };
 }
 
 export interface PluginEntry {

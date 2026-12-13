@@ -1,11 +1,11 @@
-<h1 align="center">RPG Maker MV AI Bridge</h1>
+<h1 align="center">RPG Maker AI Bridge</h1>
 
-<p align="center"><b>Let an AI agent play RPG Maker MV games.</b><br>
+<p align="center"><b>Let an AI agent play RPG Maker MV and MZ games.</b><br>
 It reads tiles, events, dialogue and battle state, and plays by pressing buttons — no screenshots, no vision model.</p>
 
 <p align="center">
-  <a href="https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases"><img src="https://img.shields.io/github/v/release/K-ame/rpgmaker-mv-ai-bridge?color=2ea44f" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/K-ame/rpgmaker-mv-ai-bridge" alt="License"></a>
+  <a href="https://github.com/K-ame/rpgmaker-ai-bridge/releases"><img src="https://img.shields.io/github/v/release/K-ame/rpgmaker-ai-bridge?color=2ea44f" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/K-ame/rpgmaker-ai-bridge" alt="License"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A520-339933" alt="Node 20+">
   <img src="https://img.shields.io/badge/protocol-MCP-6E56CF" alt="Model Context Protocol">
 </p>
@@ -13,7 +13,7 @@ It reads tiles, events, dialogue and battle state, and plays by pressing buttons
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 Two pieces: an in-game plugin that exposes state and accepts player-level input over a local WebSocket, and an MCP
-server that turns it into tools. Grab the [prebuilt zip](https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases) or
+server that turns it into tools. Grab the [prebuilt zip](https://github.com/K-ame/rpgmaker-ai-bridge/releases) or
 [build from source](#install).
 
 - **Gameplay only.** The bridge reads state and presses buttons. It does not edit the database or teleport the player.
@@ -31,7 +31,7 @@ MCP client (agent)
       ▼
 mv-ai-bridge  ── WebSocket ws://127.0.0.1:7321/game ──  MV_AI_Bridge.js (in game)
                                                               │
-                                                        RPG Maker MV runtime
+                                                        RPG Maker MV / MZ runtime
 ```
 
 One process serves both halves:
@@ -52,20 +52,23 @@ address, because the MCP endpoint is then reachable from the network.
 ## Requirements
 
 - Node.js 20 or newer.
-- An RPG Maker MV game on PC (NW.js), MV 1.5+ / 1.6.x. RPG Maker MZ uses a different runtime and is not supported.
+- An RPG Maker MV (1.5+ / 1.6.x) or MZ game on PC (NW.js). One plugin file serves both engines; the engine is
+  detected at runtime and reported in `state.engine` and `/health`. MZ has no verified version floor yet:
+  support targets the stock MZ core layout and APIs, is stub-tested, and has not yet been verified on a real
+  MZ runtime, so the supported MZ version range is unverified.
 - Windows, macOS or Linux. The game and the bridge run on the same machine.
 
 ## Install
 
 **Prebuilt (no build step):** grab the latest `.zip` from
-[Releases](https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases) — it holds the plugin, the bridge bundled into a
+[Releases](https://github.com/K-ame/rpgmaker-ai-bridge/releases) — it holds the plugin, the bridge bundled into a
 single file, `install.bat` / `install.sh` and `serve.bat`. Node.js 20+ is the only requirement.
 
 Or build from source:
 
 ```bash
-git clone https://github.com/K-ame/rpgmaker-mv-ai-bridge.git
-cd rpgmaker-mv-ai-bridge
+git clone https://github.com/K-ame/rpgmaker-ai-bridge.git
+cd rpgmaker-ai-bridge
 npm ci --include=dev
 npm run build
 
@@ -75,10 +78,11 @@ node dist/cli/index.js install "/path/to/MyGame"
 
 `--include=dev` is not optional: with `NODE_ENV=production` or `npm config set omit=dev`, a plain `npm install` skips the TypeScript toolchain and `npm run build` fails with confusing type errors.
 
-`install` writes `www/js/plugins/MV_AI_Bridge.js`, appends the entry at the end of `www/js/plugins.js` (so the plugin
-wraps every other plugin's behaviour), writes the current token into the entry's `Token` parameter, and keeps a
-one-time backup at `plugins.js.mv-ai-bridge.bak`. A short manual snippet is printed if `plugins.js` is not plain JSON.
-See [Uninstall](#uninstall) to undo it.
+`install` detects the engine from the core script (`www/js/rpg_core.js` for MV, `js/rmmz_core.js` for MZ), writes
+`MV_AI_Bridge.js` into the plugin folder (`www/js/plugins/` on MV, `js/plugins/` on MZ), appends the entry at the end
+of `plugins.js` (so the plugin wraps every other plugin's behaviour), writes the current token into the entry's
+`Token` parameter, and keeps a one-time backup at `plugins.js.mv-ai-bridge.bak`. A short manual snippet is printed if
+`plugins.js` is not plain JSON. See [Uninstall](#uninstall) to undo it.
 
 Run `node dist/cli/index.js doctor "/path/to/MyGame"` to check Node version, project layout, plugin placement,
 token and session state. It fails when the token written in `plugins.js` does not match the bridge token file (the
@@ -103,7 +107,7 @@ clean. To let an MCP client launch the bridge as a child process:
   "mcpServers": {
     "mv-ai-bridge": {
       "command": "node",
-      "args": ["C:/path/to/rpgmaker-mv-ai-bridge/dist/cli/index.js", "serve", "--stdio"]
+      "args": ["C:/path/to/rpgmaker-ai-bridge/dist/cli/index.js", "serve", "--stdio"]
     }
   }
 }
@@ -197,8 +201,8 @@ socket at all.
 | `go_to` | A* pathfind to an exact tile. `effect.path` is the route as MV direction codes (2 down, 4 left, 6 right, 8 up) and `path_length` its size, so a route can be cached or drawn; `dry_run: true` returns the same path without moving. The target tile must be standable — beds, counters and walls are not — and failure returns an error with `nearest_reachable {x, y, distance, steps}`, `blocked_by` (`wall`, `event`, `one_way_tile`, `avoidance_zone`, ...), `target_passable` and `events_at_target`; read those instead of retrying blindly. On success, a goal tile that holds events adds `effect.events_at_target` (trigger, page, `interact_from`, `destination` for doors) and `effect.arrived_event` for the first; an action-trigger event still needs OK and a player-touch event still needs a step, which explains "arrived but nothing happened". A window that owns the screen returns `busy` with `blocked_by` (`choice`, `message`, `event`, `transfer`) rather than blaming the map. `avoid_hazard: N` routes around battle events and stops if the next step closes in. Outside the map scene it fails with `bad_scene`. |
 | `talk_to` | Start a map event with the action button: face it from an adjacent tile, walk onto its tile for `interact_from: "here"` events, or stand in front of a counter and face it for clerks behind one (`interact_from: "across_counter"`). Errors distinguish unreachable tiles, non-action pages and empty placeholder pages; outside the map scene it fails with `bad_scene`. |
 | `interact` | One action-button press. |
-| `advance` | Fast-forward typing, turn pages, stop at a choice or the end of the event. Read `effect.pages`: every page that appeared while the call ran, which for an event that completes in one call can be the whole conversation (and can be empty when the call only pushed an already-seen line). `effect.advanced_text` is a fallback for lines the frame loop saw but `pages` missed; it is normally absent. `page_delay_ms` applies to message windows only; battle-log lines keep the game's own pace. In battle it never issues a command: it returns `needs_command` while a command or target window waits, and pushes victory/EXP windows in the `battleEnd` phase (`stop: "battle_end"`) until the map returns. |
-| `select` | Pick an option by index or label in the message choice, an event's Select Item window, or the active menu/shop/battle window (same index as `observe.ui`). Waits for a menu scene that is still opening. On a save screen you must focus a slot with select; a bare `input ok` is refused. |
+| `advance` | Fast-forward typing, turn pages, stop at a choice, a number-input or Select Item window (`stop: "number_input"` / `"item_input"`), or the end of the event; it never submits a default value or item for you. Read `effect.pages`: every page that appeared while the call ran, which for an event that completes in one call can be the whole conversation (and can be empty when the call only pushed an already-seen line). `effect.advanced_text` is a fallback for lines the frame loop saw but `pages` missed; it is normally absent. `page_delay_ms` applies to message windows only; battle-log lines keep the game's own pace. In battle it never issues a command: it returns `needs_command` while a command or target window waits, and pushes victory/EXP windows in the `battleEnd` phase (`stop: "battle_end"`) until the map returns. |
+| `select` | Pick an option by index or label in the message choice, an event's Select Item window, or the active menu/shop/battle window (same index as `observe.ui`). Waits for a menu scene that is still opening. On a save screen select only focuses the slot (`effect.focused`) and does not write it; press `input ok` afterwards to overwrite that same slot (moving the cursor first voids the authorization), and a bare `input ok` before focusing is refused. When a number-input window is open (`message.waiting_for: "number"`, with `message.number` showing the current value and digit count), pass `value` and the digits are entered for you. |
 | `back` | Cancel button (close menus, back out). |
 | `battle` | Drive the battle UI: `auto` repeats a command until the fight ends — `policy: "attack"` (default) attacks, `policy: "skill_first"` casts the first usable skill while MP allows and falls back to attack; it is not the engine's auto-battle and never heals. A command selector issues exactly one command for the inputting actor. The action is matched by `command_index`, then by symbol, then by visible label. A failed `skill`/`item` selection cancels its window before returning the error. `effect.turn` is the current round, `effect.turns` rounds that completed during the call, `effect.log` the last battle-log lines, and `escape` adds `nearest_threat` (coords + direction). A `busy` refusal carries the battle window state. |
 | `manage` | Out-of-battle party control: roster with equipment/skills/inventory, equip a slot, swap formation, use an item. |
@@ -207,7 +211,7 @@ socket at all.
 | `checkpoint` | Save, load, list or delete an in-memory snapshot. Never touches save slots on disk. |
 | `input` | Raw engine button press (`button`, `hold_ms`) with an exact hold time. `effect.effective` says whether anything changed (including a cursor move in a custom window); `effect.window` names the window that owns the cursor afterwards with `index` and `selected`. A button that cannot act (menu during a message, a scene that disables it) returns `reason: "input_swallowed"` with `blocked_by`. On a save screen ok returns `save_slot_not_chosen` until select has focused a slot. |
 | `log` | Polled event log: messages, choices, transfers, scene changes, battle starts/ends, party or enemy state and equipment changes, plus `hint` entries for dialogue that states a requirement or clue. A cutscene that moves the player on the same map without a scene change is logged as `transfer_by_event` with `from`, `to` and the running `event_id`, so old coordinate targets are visibly stale. |
-| `game_data` | Read-only database and progress lookups. `kind: "switches"` / `"variables"` lists named entries only by default (`id`, `name`, current value); `all: true` includes unnamed ones and `ids` selects specific ids. Named flags usually hold quest and story state. `kind: "items"` / `"weapons"` / `"armors"` / `"skills"` / `"enemies"` / `"states"` takes `ids` for exact entries with help text or `query` to search names, descriptions and notes. Skills include targeting, hit/damage type, element and effects; enemies include base parameters, EXP/gold, drops, database action patterns and trait descriptors; states include restriction, removal rules, messages and trait descriptors. These are database definitions and may not reflect plugin-modified runtime behavior; without ids or query it returns a compact id/name index. `kind: "shop"` with `event_id` lists that shop event's goods with kind, id, name and effective price. It reads both the 302 goods and the 605 additions and returns every page that has goods (`pages[]` with `page_index`, `active`, `trigger`, `conditions` and that page's goods), so a condition-gated shop page is visible; `effect.goods` is the active page's goods when it sells anything, otherwise the first page that does; `effect.page` and `effect.source` (`active_page` / `other_page`) say which page it came from. Goods defined by script rather than the shop command are not visible. |
+| `game_data` | Read-only database and progress lookups. `kind: "switches"` / `"variables"` lists named entries only by default (`id`, `name`, current value); `all: true` includes unnamed ones and `ids` selects specific ids. Named flags usually hold quest and story state. `kind: "items"` / `"weapons"` / `"armors"` / `"skills"` / `"enemies"` / `"states"` / `"actors"` / `"classes"` takes `ids` for exact entries with help text or `query` to search names, descriptions and notes. Skills include targeting, hit/damage type, element and effects; enemies include base parameters, EXP/gold, drops, database action patterns and trait descriptors; states include restriction, removal rules, messages and trait descriptors; actors include class, levels and starting equips; classes include parameter curves sampled at lv1/50/99 and skill learnings. These are database definitions and may not reflect plugin-modified runtime behavior; without ids or query it returns a compact id/name index. `kind: "shop"` with `event_id` lists that shop event's goods with kind, id, name and effective price. It reads both the 302 goods and the 605 additions and returns every page that has goods (`pages[]` with `page_index`, `active`, `trigger`, `conditions` and that page's goods), so a condition-gated shop page is visible; `effect.goods` is the active page's goods when it sells anything, otherwise the first page that does; `effect.page` and `effect.source` (`active_page` / `other_page`) say which page it came from. Goods defined by script rather than the shop command are not visible. |
 | `note` | Persistent notes on the bridge machine, keyed by game title. Writes are atomic and keep the previous copy; an unreadable file is reported in `warnings`, preserved as a corrupt copy, and restored from the backup when possible. The value under key `objective` is echoed by every observe. Example: `{"action":"set","key":"objective","text":"Earn 2000G to register at the guild; buy a weapon before leaving town"}`. |
 | `progress` | Advance deterministic flow to the next decision point. It advances ordinary dialogue and battle resolution/log windows, collects message pages, and stops at choices, battle commands, menus/custom UI or a settled map. It never chooses a story option or battle command. |
 | `playthrough` | Persistent campaign state, separated by game title and `campaign_id`: goal, objectives, verified facts/rules, hypotheses, failed approaches, attempts and next step. `resume` restores the campaign and, when connected, obtains a fresh game observation; `update` merges fields; `append` adds one evidence/strategy entry. |
@@ -232,7 +236,7 @@ When an action cannot start, `ok` is `false` and `reason` is usually one of:
 | `bad_scene` | The action only works on the map (or another specific scene) and the current scene is different. `effect.scene` names it. |
 | `not_on_map` | The scene looks like a map but no usable map data was found, usually a missing or partial `Map###.json`. |
 | `needs_command` | `advance` was called in battle while a command or target window is waiting; issue a `battle` command first. |
-| `save_slot_not_chosen` | `ok` was pressed on a save screen before `select` focused a slot. |
+| `save_slot_not_chosen` | `ok` was pressed on a save screen before `select` focused a slot, or after the cursor moved away from the focused slot. |
 | `input_swallowed` | The button cannot act right now; `blocked_by` names what holds the screen (a message, an event, a disabled window). |
 
 Other reasons (`blocked`, `threat_nearby`, `busy`, `unreachable`, ...) describe action-specific outcomes and are
@@ -260,9 +264,9 @@ full speed. The delay applies to message windows only; battle-log lines keep the
 ### Debug log file
 
 NW.js hides its console, so the plugin parameter `Debug` is usually invisible in a real play session. Set `LogFile`
-to a path (for example `www/mv-ai-bridge.log`, resolved against the game's working directory) to write the same
-diagnostics to a file: connection, every command with its arguments, the final job status and errors. `true` is
-shorthand for `www/mv-ai-bridge.log`. The file is appended, never rotated.
+to a path (resolved against the game's working directory) to write the same diagnostics to a file: connection,
+every command with its arguments, the final job status and errors. `true` is
+shorthand for `www/mv-ai-bridge.log` on MV and `mv-ai-bridge.log` on MZ. The file is appended, never rotated.
 
 ### Freeze while thinking
 
@@ -357,8 +361,8 @@ dies with the game process and never appears in the game's load menu.
 
 To remove the bridge from a game:
 
-1. Delete `www/js/plugins/MV_AI_Bridge.js`.
-2. Remove the `MV_AI_Bridge` entry from `www/js/plugins.js`, or restore `www/js/plugins.js.mv-ai-bridge.bak` over it.
+1. Delete `MV_AI_Bridge.js` from the plugin folder (`www/js/plugins/` on MV, `js/plugins/` on MZ).
+2. Remove the `MV_AI_Bridge` entry from `plugins.js`, or restore `plugins.js.mv-ai-bridge.bak` over it.
 3. Optionally delete `~/.mv-ai-bridge/` to remove the token, session file and notes.
 
 Steam's "Verify integrity of game files" may restore `plugins.js`, which also removes the entry. Check the game's
@@ -390,6 +394,8 @@ node test/live.js observe '{}'   # one-shot call against a running bridge
 
 `test/live.js` reads `~/.mv-ai-bridge/session.json` and calls a single tool; it is a manual tool, not part of `npm test`.
 
+MZ support is covered by MZ-shaped runtime stubs in `npm test` (sub-window layout, savefile info, TPB flag, install
+layout) but has not yet been play-tested against a real MZ game; treat the first MZ session as a validation run.
 Tested against RPG Maker MV 1.6.1 on three projects: a commercial Japanese title with 127 plugin files of its own, with the bridge
 registered last in `plugins.js` (custom message, battle and menu systems); a Chinese fan game; and a Chinese-localized commercial
 title that draws part of its dialogue as pictures. Sessions covered map movement and pathfinding, dialogue and choices, menus,
@@ -401,9 +407,11 @@ battles, shops, conditional event pages, shop data and the event log.
 - **Plugins that replace, not wrap.** The plugin must load last. It virtualises input by writing
   `Input._currentState` and hooks `SceneManager.updateMain` / `SceneManager.updateScene`; a plugin that replaces
   those symbols wholesale instead of calling the previous implementation can break movement or freezing.
-- **Project layout.** `install` expects `www/js/plugins.js` plus `www/js/plugins/`. Games whose runtime sits at the
-  root (`js/`, `data/` beside `Game.exe`), or that are packed with Enigma or similar protection, need a manual
-  plugin copy and a manual `plugins.js` entry.
+- **Project layout.** `install` expects `www/js/plugins.js` (MV) or `js/plugins.js` (MZ, also root-deployed MV).
+  Games packed with Enigma or similar protection need a manual plugin copy and a manual `plugins.js` entry.
+- **MZ time-progress battle.** TPB battles are flagged as `battle.tpb` and driven through the same command windows,
+  but gauge timing means commands arrive one actor at a time; this path is stub-tested, not yet play-tested. MZ's
+  autosave slot (id 0) is not listed on save screens, matching the stock window.
 - **One game per bridge.** A bridge process serves one game connection at a time. To drive a second game at the same
   time, install that game with a different `--port` and run a second bridge on that port.
 - **PC only.** NW.js desktop builds are supported. Mobile, Cordova and browser deployments are not.

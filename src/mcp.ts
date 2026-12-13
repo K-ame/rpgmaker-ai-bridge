@@ -161,11 +161,13 @@ export function createMcpServer(core: BridgeCore): McpServer {
       'kind "switches" or "variables" lists named entries only by default (id, name, current value); pass all:true to ' +
       'include unnamed ones and ids to select specific ids. Named switches and variables usually hold quest and story ' +
       'state, so this shows what the game is waiting for. ' +
-      'kind "items", "weapons", "armors", "skills", "enemies" or "states" looks up database entries: pass ids for exact ' +
-      'entries with help text, or query to search names, descriptions and notes. Skills include scope, hit/damage type, ' +
-      'element and effects; enemies include base parameters, EXP/gold, drops and database action patterns; states include ' +
-      'restriction, removal rules, messages and raw trait descriptors. These are database definitions, not a promise that ' +
-      'a plugin has not changed their runtime behavior. With neither ids nor query, it returns a compact id/name index ' +
+      'kind "items", "weapons", "armors", "skills", "enemies", "states", "actors" or "classes" looks up database entries: ' +
+      'pass ids for exact entries with help text, or query to search names, descriptions and notes. Skills include scope, ' +
+      'hit/damage type, element and effects; enemies include base parameters, EXP/gold, drops and database action patterns; ' +
+      'states include restriction, removal rules, messages and raw trait descriptors; actors include class, levels and ' +
+      'starting equips; classes include sampled parameter curves (lv1/50/99) and skill learnings. These are database ' +
+      'definitions, not a promise that a plugin has not changed their runtime behavior. With neither ids nor query, it ' +
+      'returns a compact id/name index ' +
       '(limit defaults to 120). ' +
       'kind "shop" needs event_id and lists that shop event\'s goods with kind, id, name and effective price. It ' +
       'reads both the 302 goods and the 605 additions, and returns every page that has goods (pages[] with ' +
@@ -176,7 +178,7 @@ export function createMcpServer(core: BridgeCore): McpServer {
       ENVELOPE_NOTE,
     {
       kind: z
-        .enum(['switches', 'variables', 'items', 'weapons', 'armors', 'skills', 'enemies', 'states', 'shop'])
+        .enum(['switches', 'variables', 'items', 'weapons', 'armors', 'skills', 'enemies', 'states', 'actors', 'classes', 'shop'])
         .describe('What to read.'),
       ids: z
         .array(z.number().int().min(1))
@@ -296,7 +298,9 @@ export function createMcpServer(core: BridgeCore): McpServer {
   register(
     'advance',
     'Advance dialogue',
-    'Advance the current message: it fast-forwards typing, turns pages, and stops at a choice window ' +
+    'Advance the current message: it fast-forwards typing, turns pages, and stops at a choice, number-input ' +
+      'or Select Item window (effect.stop "choice" / "number_input" / "item_input") so it never submits a default ' +
+      'value for you. ' +
       'or at the end of the event. Each page stays on screen for page_delay_ms (default 2000 ms, from the ' +
       'plugin ReadDelay parameter); that delay applies to message windows only, battle-log lines keep the game\'s own ' +
       'timing. effect.pages is the list to read: every page that appeared while the call ran, which for a dialogue ' +
@@ -306,7 +310,7 @@ export function createMcpServer(core: BridgeCore): McpServer {
       'effect.context follows the conversation with map_id/event_id/command_index when the runtime can report them, so ' +
       'two consecutive events with similar text do not get mixed up. state.message_history keeps the ' +
       'last few lines and state.battle.log the last battle-log lines afterwards. ' +
-      'Use select afterward when a choice appears. ' +
+      'Use select afterward when a choice appears, and select with value at a number input. ' +
       'In battle it only pushes log/result windows: while a command or target window is open it refuses with reason ' +
       '"needs_command" and does nothing, so it can never pick an action for you. In the battleEnd phase it presses ok ' +
       'through the victory/EXP windows until the map returns (stop "battle_end"). ' + ENVELOPE_NOTE,
@@ -331,12 +335,21 @@ export function createMcpServer(core: BridgeCore): McpServer {
       'map events open (item names as labels), and the active Window_Selectable of a menu, shop or battle screen — ' +
       'using the same index that observe.ui reports. The call navigates with the directional buttons and confirms with ' +
       'the action button. If a scene is still opening from a previous input (input menu right before select), it waits ' +
-      'for the window instead of failing. On a save screen, choosing with select is the supported way to pick the slot; ' +
-      'a bare input ok is refused until you do, so you cannot overwrite a save by accident. ' +
+      'for the window instead of failing. On a save screen select only focuses the slot (effect.focused) and does not ' +
+      'write it; press input ok afterwards to overwrite that same slot (moving the cursor first voids the ' +
+      'authorization), and a bare input ok before focusing is refused, so you cannot ' +
+      'overwrite a save by accident. When a number-input window is open (observe reports message.waiting_for "number" ' +
+      'with message.number), pass value instead of index/label and the digits are entered for you. ' +
       ENVELOPE_NOTE,
     {
       index: z.number().int().min(0).optional().describe('Zero-based option index.'),
       label: z.string().optional().describe('Exact option text, or a unique substring.'),
+      value: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe('Whole number to enter when a number-input window is open. Clamped to the digit count.'),
       timeout_ms: timeout,
     },
     MUTATING,
@@ -499,8 +512,8 @@ export function createMcpServer(core: BridgeCore): McpServer {
       ENVELOPE_NOTE,
     {
       button: z
-        .enum(['ok', 'cancel', 'up', 'down', 'left', 'right', 'shift', 'menu', 'pageup', 'pagedown', 'debug', 'escape'])
-        .describe('Engine button name.'),
+        .enum(['ok', 'cancel', 'up', 'down', 'left', 'right', 'shift', 'menu', 'pageup', 'pagedown', 'debug', 'escape', 'control'])
+        .describe('Engine button name. control only exists on MZ.'),
       hold_ms: z.number().int().min(16).max(3000).optional().describe('How long to hold. Default 60 ms.'),
       timeout_ms: timeout,
     },

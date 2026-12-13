@@ -1,11 +1,11 @@
-<h1 align="center">RPG Maker MV AI Bridge</h1>
+<h1 align="center">RPG Maker AI Bridge</h1>
 
-<p align="center"><b>让 AI 代理来玩 RPG Maker MV。</b><br>
+<p align="center"><b>让 AI 代理来玩 RPG Maker MV 和 MZ。</b><br>
 读取地块、事件、对话和战斗状态，用「按键」的方式操作——没有截图，也不需要视觉模型。</p>
 
 <p align="center">
-  <a href="https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases"><img src="https://img.shields.io/github/v/release/K-ame/rpgmaker-mv-ai-bridge?color=2ea44f" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/K-ame/rpgmaker-mv-ai-bridge" alt="License"></a>
+  <a href="https://github.com/K-ame/rpgmaker-ai-bridge/releases"><img src="https://img.shields.io/github/v/release/K-ame/rpgmaker-ai-bridge?color=2ea44f" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/K-ame/rpgmaker-ai-bridge" alt="License"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A520-339933" alt="Node 20+">
   <img src="https://img.shields.io/badge/protocol-MCP-6E56CF" alt="Model Context Protocol">
 </p>
@@ -13,7 +13,7 @@
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 两部分组成：一个游戏内插件，通过本地 WebSocket 暴露状态并接收玩家级输入；一个 MCP 服务器，把它变成工具。
-可以下[打包好的 zip](https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases)，或者[从源码构建](#安装)。
+可以下[打包好的 zip](https://github.com/K-ame/rpgmaker-ai-bridge/releases)，或者[从源码构建](#安装)。
 
 - **只做游玩。** 桥接层读取状态、按按钮，不修改数据库、不传送玩家。少数便利功能（`manage.formation`、
   `manage.use_item`、`checkpoint.load`）直接调用运行时 API，因而会绕过插件层的副作用；每个这样的工具描述里都标了
@@ -29,7 +29,7 @@ MCP 客户端（代理）
       ▼
 mv-ai-bridge  ── WebSocket ws://127.0.0.1:7321/game ──  MV_AI_Bridge.js（游戏内）
                                                               │
-                                                        RPG Maker MV 运行时
+                                                        RPG Maker MV / MZ 运行时
 ```
 
 一个进程同时提供两端：
@@ -48,19 +48,21 @@ mv-ai-bridge  ── WebSocket ws://127.0.0.1:7321/game ──  MV_AI_Bridge.js�
 ## 环境要求
 
 - Node.js 20 或更高版本。
-- PC 版（NW.js）RPG Maker MV 游戏，MV 1.5+ / 1.6.x。RPG Maker MZ 运行时不同，不支持。
+- PC 版（NW.js）RPG Maker MV（1.5+ / 1.6.x）或 MZ 游戏。同一个插件文件兼容两个引擎，运行时自动检测，
+  并在 `state.engine` 与 `/health` 中报告。MZ 尚无已验证的版本下限：支持以原版 MZ 核心的布局与 API 为目标，
+  目前只有 stub 测试、尚未在真实 MZ 运行时上验证，支持的 MZ 版本范围未经验证。
 - Windows、macOS 或 Linux，游戏与桥接器运行在同一台机器上。
 
 ## 安装
 
-**直接用打包好的（不用构建）：** 到 [Releases](https://github.com/K-ame/rpgmaker-mv-ai-bridge/releases) 下载最新的 zip，里面有插件、打成一个文件的桥接程序、`install.bat` / `install.sh` 和 `serve.bat`。
+**直接用打包好的（不用构建）：** 到 [Releases](https://github.com/K-ame/rpgmaker-ai-bridge/releases) 下载最新的 zip，里面有插件、打成一个文件的桥接程序、`install.bat` / `install.sh` 和 `serve.bat`。
 只需要装 Node.js 20 以上。
 
 或者从源码构建：
 
 ```bash
-git clone https://github.com/K-ame/rpgmaker-mv-ai-bridge.git
-cd rpgmaker-mv-ai-bridge
+git clone https://github.com/K-ame/rpgmaker-ai-bridge.git
+cd rpgmaker-ai-bridge
 npm ci --include=dev
 npm run build
 
@@ -70,9 +72,10 @@ node dist/cli/index.js install "/path/to/MyGame"
 
 `--include=dev` 不是可选项：当环境里有 `NODE_ENV=production` 或 `npm config set omit=dev` 时，裸 `npm install` 会跳过 TypeScript 工具链，`npm run build` 报一堆看不懂的类型错误。
 
-`install` 会写入 `www/js/plugins/MV_AI_Bridge.js`，把条目追加到 `www/js/plugins.js` 末尾（保证插件包裹其他
-所有插件的行为），把当前 Token 写进该条目的 `Token` 参数，并留下一次性备份 `plugins.js.mv-ai-bridge.bak`。
-如果 `plugins.js` 不是纯 JSON，会打印手动添加的片段。卸载方法见 [卸载](#卸载)。
+`install` 会根据核心脚本检测引擎（MV 是 `www/js/rpg_core.js`，MZ 是 `js/rmmz_core.js`），把
+`MV_AI_Bridge.js` 写入插件目录（MV 为 `www/js/plugins/`，MZ 为 `js/plugins/`），把条目追加到 `plugins.js` 末尾
+（保证插件包裹其他所有插件的行为），把当前 Token 写进该条目的 `Token` 参数，并留下一次性备份
+`plugins.js.mv-ai-bridge.bak`。如果 `plugins.js` 不是纯 JSON，会打印手动添加的片段。卸载方法见 [卸载](#卸载)。
 
 运行 `node dist/cli/index.js doctor "/path/to/MyGame"` 可检查 Node 版本、工程结构、插件位置、Token 和会话状态。
 `plugins.js` 里的 Token 与桥接的 Token 文件不一致时会直接报失败（游戏会被拒绝）；插件版本与桥接版本不一致时会给出警告。
@@ -96,7 +99,7 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
   "mcpServers": {
     "mv-ai-bridge": {
       "command": "node",
-      "args": ["C:/path/to/rpgmaker-mv-ai-bridge/dist/cli/index.js", "serve", "--stdio"]
+      "args": ["C:/path/to/rpgmaker-ai-bridge/dist/cli/index.js", "serve", "--stdio"]
     }
   }
 }
@@ -188,8 +191,8 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
 | `go_to` | A* 寻路到指定地块。`effect.path` 是方向码数组（2 下、4 左、6 右、8 上），`path_length` 为步数，客户端可缓存或画出来；`dry_run: true` 只返回路径、不移动。目标格必须可站立——床、柜台、墙不算——失败时返回 `nearest_reachable {x, y, distance, steps}`、`blocked_by`（`wall`、`event`、`one_way_tile`、`avoidance_zone` 等）、`target_passable` 和 `events_at_target`，按这些字段换目标，不要盲目重试。成功抵达时，若目标格上有事件，`effect.events_at_target` 会列出它们（触发方式、页、`interact_from`，门还带 `destination`），`effect.arrived_event` 是第一个；按确定键触发的事件落地后仍需按 OK，踩踏触发的事件仍需走动，因此「到了却没反应」可以直接解释。若画面被窗口占着，返回 `busy` 与 `blocked_by`（`choice` / `message` / `event` / `transfer`），不会误报成墙。`avoid_hazard: N` 会绕开战斗事件，下一步靠近时停下。非地图场景返回 `bad_scene`。 |
 | `talk_to` | 用确定键触发地图事件：从相邻格面向它，对 `interact_from: "here"` 的事件先走到它格子上再按；柜台后的 NPC（`interact_from: "across_counter"`）会站到柜台前、面向柜台再按。错误会区分不可达、非确定键页面和空占位页；非地图场景返回 `bad_scene`。 |
 | `interact` | 按一次确定键。 |
-| `advance` | 快进打字、翻页，遇到选项或事件结束时停下。**先读 `effect.pages`**：它是本次调用期间出现过的全部页，事件一次跑完时可能就是整段对话（若这次只推进了已看过的行，也可能为空）。`effect.advanced_text` 只是兜底：帧循环看到、但 `pages` 漏掉的句子，通常不出现。`page_delay_ms` 只作用于消息窗口，战斗日志按游戏自身节奏播放。战斗里**绝不出招**：指令/目标窗口打开时返回 `needs_command`；`battleEnd` 阶段按确定键推进胜利/经验窗口直到回到地图（`stop: "battle_end"`）。 |
-| `select` | 按序号或文本选择选项：消息选项、事件弹出的 Select Item 窗口，或当前激活的菜单/商店/战斗窗口（索引与 `observe.ui` 一致）。菜单场景仍在打开时会自动等待；存档界面必须先用 `select` 聚焦槽位，直接 `input ok` 会被拒绝。 |
+| `advance` | 快进打字、翻页，遇到选项、数字输入或选择道具窗口（`stop: "number_input"` / `"item_input"`）或事件结束时停下，绝不替你提交默认值或默认道具。**先读 `effect.pages`**：它是本次调用期间出现过的全部页，事件一次跑完时可能就是整段对话（若这次只推进了已看过的行，也可能为空）。`effect.advanced_text` 只是兜底：帧循环看到、但 `pages` 漏掉的句子，通常不出现。`page_delay_ms` 只作用于消息窗口，战斗日志按游戏自身节奏播放。战斗里**绝不出招**：指令/目标窗口打开时返回 `needs_command`；`battleEnd` 阶段按确定键推进胜利/经验窗口直到回到地图（`stop: "battle_end"`）。 |
+| `select` | 按序号或文本选择选项：消息选项、事件弹出的 Select Item 窗口，或当前激活的菜单/商店/战斗窗口（索引与 `observe.ui` 一致）。菜单场景仍在打开时会自动等待；存档界面 `select` 只聚焦槽位（`effect.focused`）不写入，之后按 `input ok` 才覆盖，未聚焦直接 `input ok` 会被拒绝。数字输入窗口打开时（`message.waiting_for: "number"`，`message.number` 给出当前值与位数），传 `value` 即可自动输入。 |
 | `back` | 取消键（关闭菜单、返回上一层）。 |
 | `battle` | 驱动战斗界面：`auto` 会一直重复指令到战斗结束——`policy: "attack"`（默认）全体普攻，`policy: "skill_first"` 在 MP 够时放第一个可用技能、否则普攻；它不是引擎自动战斗，也不会回复。给出指令选择参数时，只为当前输入角色发一条指令。指令先按 `command_index`、再按 symbol、最后按可见文本（攻撃/attack 等）匹配。`skill` / `item` 失败时会先关掉对应窗口再返回错误。`effect.turn` 是当前回合，`effect.turns` 是本次调用期间完成的回合数，`effect.log` 是最近的战斗日志，`escape` 额外给 `nearest_threat`（坐标 + 方向）。`busy` 时会带战斗窗口状态。 |
 | `manage` | 战斗外的队伍控制：roster 查看装备/技能/道具，equip 换装，formation 调整站位，use_item 使用道具。 |
@@ -198,7 +201,7 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
 | `checkpoint` | 保存、读取、列出、删除内存快照。绝不触碰磁盘存档。 |
 | `input` | 原始引擎按键（`button`、`hold_ms`），可精确控制按住时长。`effect.effective` 说明这次按键是否真的产生了变化（包括自绘窗口里的光标移动）；`effect.window` 给出按键后光标所在的窗口、`index` 与 `selected`。菜单被消息/事件挡住或场景禁用时返回 `reason: "input_swallowed"` 与 `blocked_by`。存档界面未选槽时按 `ok` 返回 `save_slot_not_chosen`。 |
 | `log` | 轮询事件日志：消息、选项、传送、场景切换、战斗开始/结束，以及队员与敌人的状态和装备变化。台词中出现「〜が必要」「〜しなければ」「〜すると良い」这类要求时会额外记一条 `hint`。过场在同一张地图内直接改动玩家位置时，会记一条 `transfer_by_event`（含 `from`、`to` 与正在执行的事件 `event_id`），旧坐标目标因此可见地失效。 |
-| `game_data` | 只读的数据库与进度查询。`kind: "switches"` / `"variables"` 默认只列有名字的条目（`id`、`name`、当前值），`all: true` 连无名条目一起给，`ids` 可指定编号；有名字的开关/变量通常就是任务与剧情状态。`kind: "items"` / `"weapons"` / `"armors"` / `"skills"` / `"enemies"` / `"states"` 用 `ids` 精确读取，或用 `query` 搜索名称、描述与备注。技能会返回目标范围、命中/伤害类型、属性与效果；敌人会返回基础参数、经验/金币、掉落、数据库行动模式和特性描述；状态会返回限制、解除规则、消息和特性描述。这些是数据库定义，插件可能改变运行时行为；不传 `ids` 或 `query` 时返回紧凑的 id/name 索引。`kind: "shop"` 配合 `event_id` 列出该商店事件的商品：类别、id、名称和实际价格。会同时读取 `302` 与后续 `605` 商品，并返回所有带商品的页（`pages[]`：`page_index`、`active`、`trigger`、`conditions` 与该页商品），条件页的货架也能看到；`effect.goods` 取激活页的商品（若它有），否则取第一个有商品的页；`effect.page` 与 `effect.source`（`active_page` / `other_page`）说明来自哪一页。通过脚本而非商店指令设置的商品不可见。 |
+| `game_data` | 只读的数据库与进度查询。`kind: "switches"` / `"variables"` 默认只列有名字的条目（`id`、`name`、当前值），`all: true` 连无名条目一起给，`ids` 可指定编号；有名字的开关/变量通常就是任务与剧情状态。`kind: "items"` / `"weapons"` / `"armors"` / `"skills"` / `"enemies"` / `"states"` / `"actors"` / `"classes"` 用 `ids` 精确读取，或用 `query` 搜索名称、描述与备注。技能会返回目标范围、命中/伤害类型、属性与效果；敌人会返回基础参数、经验/金币、掉落、数据库行动模式和特性描述；状态会返回限制、解除规则、消息和特性描述；角色会返回职业、等级与初始装备；职业会返回 lv1/50/99 采样的参数曲线与技能习得。这些是数据库定义，插件可能改变运行时行为；不传 `ids` 或 `query` 时返回紧凑的 id/name 索引。`kind: "shop"` 配合 `event_id` 列出该商店事件的商品：类别、id、名称和实际价格。会同时读取 `302` 与后续 `605` 商品，并返回所有带商品的页（`pages[]`：`page_index`、`active`、`trigger`、`conditions` 与该页商品），条件页的货架也能看到；`effect.goods` 取激活页的商品（若它有），否则取第一个有商品的页；`effect.page` 与 `effect.source`（`active_page` / `other_page`）说明来自哪一页。通过脚本而非商店指令设置的商品不可见。 |
 | `note` | 桥接机器上的持久笔记，按游戏标题分组。写入是原子的，并保留上一份副本；文件损坏时会在 `warnings` 里报告、保留损坏副本，并尽可能从备份恢复。`key: "objective"` 的值会出现在每次 `observe` 的 `objective` 字段里。例：`{"action":"set","key":"objective","text":"凑够 2000G 登记公会；出城前先买武器"}`。 |
 | `progress` | 自动推进确定性的游戏流程，直到下一个需要 Agent 决策的节点。它会推进普通对话和战斗结算/日志，但会停在剧情选项、战斗指令、菜单/自定义 UI 或稳定地图；不会替 Agent 选择选项、战斗行动或移动目标。 |
 | `playthrough` | 结构化持久 Campaign，按游戏标题与 `campaign_id` 隔离，保存最终目标、阶段目标、已验证事实/规则、假设、失败方案、尝试记录和下一步。`resume` 恢复记录并在游戏连接时获取新观察；`update` 合并字段；`append` 追加一条知识或策略记录。 |
@@ -223,7 +226,7 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
 | `bad_scene` | 该动作只在地图（或其他特定场景）可用，当前场景不同。`effect.scene` 给出场景名。 |
 | `not_on_map` | 场景看起来是地图，但读不到可用的地图数据，通常是 `Map###.json` 缺失或不完整。 |
 | `needs_command` | 战斗中指令或目标窗口正在等待时调用了 `advance`；先发一条 `battle` 指令。 |
-| `save_slot_not_chosen` | 存档界面还没用 `select` 聚焦槽位就按了 `ok`。 |
+| `save_slot_not_chosen` | 存档界面还没用 `select` 聚焦槽位就按了 `ok`，或光标已移开聚焦的槽位。 |
 | `input_swallowed` | 此刻按键无法生效，`blocked_by` 说明是什么占着画面（消息、事件、被禁用的窗口）。 |
 
 其他 reason（`blocked`、`threat_nearby`、`busy`、`unreachable` 等）是动作特有的结果，会在对应动作的说明里列出。
@@ -258,7 +261,7 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
 
 NW.js 没有面向玩家的控制台，插件参数 `Debug` 在实际游玩里往往看不到输出。把 `LogFile` 设为路径
 （例如 `www/mv-ai-bridge.log`，相对路径按游戏工作目录解析）即可把同样的诊断写入文件：连接、每条命令与参数、
-任务结束状态和错误。设为 `true` 等价于 `www/mv-ai-bridge.log`。文件只追加，不会自动轮换。
+任务结束状态和错误。设为 `true` 在 MV 等价于 `www/mv-ai-bridge.log`，在 MZ 等价于 `mv-ai-bridge.log`。文件只追加，不会自动轮换。
 
 ### 地图上的怪物
 
@@ -326,8 +329,8 @@ NW.js 没有面向玩家的控制台，插件参数 `Debug` 在实际游玩里�
 
 ## 卸载
 
-1. 删除 `www/js/plugins/MV_AI_Bridge.js`。
-2. 从 `www/js/plugins.js` 中删除 `MV_AI_Bridge` 条目，或用 `www/js/plugins.js.mv-ai-bridge.bak` 覆盖还原。
+1. 删除插件目录中的 `MV_AI_Bridge.js`（MV 为 `www/js/plugins/`，MZ 为 `js/plugins/`）。
+2. 从 `plugins.js` 中删除 `MV_AI_Bridge` 条目，或用 `plugins.js.mv-ai-bridge.bak` 覆盖还原。
 3. 如需清除 Token、会话文件和笔记，再删除 `~/.mv-ai-bridge/`。
 
 Steam 的“验证游戏文件完整性”可能还原 `plugins.js`，效果上也会移除该条目。安装前请确认游戏许可条款：
@@ -357,6 +360,7 @@ node test/live.js observe '{}'   # 对运行中的桥接发起一次调用
 
 `test/live.js` 读取 `~/.mv-ai-bridge/session.json` 并调用单个工具；它是手动工具，不包含在 `npm test` 中。
 
+MZ 支持由 `npm test` 中的 MZ 形态运行时 stub 覆盖（子窗口布局、存档信息、TPB 标记、安装布局），尚未在真实 MZ 游戏上实测，第一次 MZ 会话请当作验证运行。
 已在 RPG Maker MV 1.6.1 上实测三个工程：一个自带 127 个插件文件、桥接注册在 `plugins.js` 末尾（含自定义消息、战斗与
 菜单系统）的日文商业游戏，一个中文同人游戏，以及一个把部分台词画成图片的中文商业作品。实机覆盖地图移动与寻路、对话与
 选项、菜单、战斗、商店、事件页条件、商店数据与事件日志。
@@ -367,8 +371,10 @@ node test/live.js observe '{}'   # 对运行中的桥接发起一次调用
 - **整体替换而非包裹的插件。** 插件必须最后加载。它通过写入 `Input._currentState` 虚拟化输入，并挂钩
   `SceneManager.updateMain` / `SceneManager.updateScene`；如果其他插件整体替换这些符号而不调用原实现，
   移动或冻结可能失效。
-- **工程结构。** `install` 要求 `www/js/plugins.js` 加 `www/js/plugins/`。运行时位于根目录（`Game.exe` 旁直接
-  是 `js/`、`data/`）或经过 Enigma 等加密打包的游戏，需要手动复制插件并手动添加 `plugins.js` 条目。
+- **工程结构。** `install` 要求 `www/js/plugins.js`（MV）或 `js/plugins.js`（MZ，根目录部署的 MV 亦可）。
+  经过 Enigma 等加密打包的游戏，需要手动复制插件并手动添加 `plugins.js` 条目。
+- **MZ 时间进度战斗（TPB）。** TPB 战斗会标记为 `battle.tpb` 并通过同样的指令窗口驱动，但指令按行动条
+  逐个到达；该路径只有 stub 测试，尚未实测。MZ 的自动存档槽（id 0）不在存档界面列出，与原版窗口一致。
 - **一个桥接只服务一个游戏。** 同一进程同时只连接一个游戏。要并行驱动第二个游戏，需用另一个 `--port` 安装它，
   并在该端口启动第二个桥接。
 - **仅限 PC。** 支持 NW.js 桌面版。移动端、Cordova 和浏览器部署不支持。

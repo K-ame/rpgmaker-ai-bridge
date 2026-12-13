@@ -2,47 +2,64 @@
 // MV_AI_Bridge.js
 //=============================================================================
 /*:
+ * @target MZ
  * @plugindesc Exposes structured game state and player-level input to an AI
  * agent over a local WebSocket. Gameplay only: no screenshots, no mutations
- * of the game database.
+ * of the game database. Works on RPG Maker MV and MZ.
  * @author mv-ai-bridge
  *
  * @param Host
+ * @text Host
  * @desc Bridge host. Keep 127.0.0.1 for local play.
+ * @type string
  * @default 127.0.0.1
  *
  * @param Port
+ * @text Port
  * @desc Bridge port.
+ * @type number
  * @default 7321
  *
  * @param Token
+ * @text Token
  * @desc Bridge token. Leave empty to read it from ~/.mv-ai-bridge (the
  * running bridge writes it there). Only needed when that folder is not
  * reachable from the game, e.g. a different user or MV_AI_BRIDGE_HOME.
+ * @type string
  * @default
  *
  * @param Debug
+ * @text Debug
  * @desc Log bridge activity to the console.
+ * @type boolean
  * @default false
  *
  * @param FreezeWhileThinking
+ * @text FreezeWhileThinking
  * @desc Pause map updates while no bridge action runs and the scene is settled.
+ * @type boolean
  * @default false
  *
  * @param LogFile
+ * @text LogFile
  * @desc Append the same diagnostics to this file (relative to the game's
- * working directory). `true` means www/mv-ai-bridge.log.
+ * working directory). `true` means www/mv-ai-bridge.log on MV and
+ * mv-ai-bridge.log on MZ (which has no www folder).
+ * @type string
  * @default
  *
  * @param ReadDelay
+ * @text ReadDelay
  * @desc Milliseconds each dialogue page stays on screen before advance() taps
  * through it. Per call, page_delay_ms wins.
+ * @type number
  * @default 2000
  *
  * @help
  * This plugin connects the game to a local MCP bridge. Install it through
  * `mv-ai-bridge install <gameDir>`; it is meant to be the last plugin in the
- * list so that its wrappers see every other plugin's behaviour.
+ * list so that its wrappers see every other plugin's behaviour. The same
+ * file runs on RPG Maker MV and MZ; the engine is detected at runtime.
  *
  * Protocol version: 1. See README.md for the message schema.
  */
@@ -55,6 +72,13 @@
     var VERSION = '0.3.1';
     var PROTO = 1;
 
+    // One file serves both engines. MZ kept most MV class and field names,
+    // so the branches below are few and local: message sub-window member
+    // names, the savefile-info API, the project layout (no www/ on MZ) and
+    // async save loading. Utils.RPGMAKER_NAME only exists on MZ.
+    var ENGINE = (typeof Utils !== 'undefined' && Utils.RPGMAKER_NAME === 'MZ') ? 'MZ' : 'MV';
+    var IS_MZ = ENGINE === 'MZ';
+
     var params = PluginManager.parameters(PLUGIN_NAME) || {};
     var HOST = String(params['Host'] || '127.0.0.1');
     var PORT = parseInt(params['Port'], 10) || 7321;
@@ -64,7 +88,7 @@
     // no-op. LogFile appends the same lines to a file instead (relative paths
     // are resolved from the game's working directory).
     var LOG_FILE = String(params['LogFile'] || '').trim();
-    if (LOG_FILE === 'true') LOG_FILE = 'www/mv-ai-bridge.log';
+    if (LOG_FILE === 'true') LOG_FILE = IS_MZ ? 'mv-ai-bridge.log' : 'www/mv-ai-bridge.log';
     var fsMod = null;
     var pathMod = null;
     var READ_DELAY = clamp(
@@ -77,7 +101,8 @@
 
     var DIRS = { down: 2, left: 4, right: 6, up: 8 };
     var DIR_BTN = { 2: 'down', 4: 'left', 6: 'right', 8: 'up' };
-    var BUTTONS = ['ok', 'cancel', 'up', 'down', 'left', 'right', 'shift', 'menu', 'pageup', 'pagedown', 'debug', 'escape'];
+    // 'control' only exists in MZ's key map; writing it on MV is inert.
+    var BUTTONS = ['ok', 'cancel', 'up', 'down', 'left', 'right', 'shift', 'menu', 'pageup', 'pagedown', 'debug', 'escape', 'control'];
 
     //-------------------------------------------------------------------------
     // Small utilities
@@ -185,13 +210,29 @@
         return null;
     }
 
-    function choiceWindow() {
-        var mw = messageWindow();
-        if (mw && mw._choiceWindow) return mw._choiceWindow;
+    // The message sub-windows (choice, number, event item) hang off different
+    // owners depending on engine and message plugins: children of the message
+    // window in stock MV, scene members in MZ, either in custom systems.
+    // Look in both places under every known member name.
+    function messageSubWindow(names) {
         var s = sceneOf();
-        if (s && s._choiceWindow) return s._choiceWindow;
-        if (s && s._messageWindow && s._messageWindow._choiceWindow) return s._messageWindow._choiceWindow;
+        var mw = messageWindow();
+        var i;
+        // Message window first: Scene_Battle also owns an _itemWindow, and
+        // that is the battle item list, not the event Select Item window.
+        for (i = 0; i < names.length; i++) {
+            if (mw && mw[names[i]]) return mw[names[i]];
+        }
+        for (i = 0; i < names.length; i++) {
+            if (s && s[names[i]]) return s[names[i]];
+        }
         return null;
+    }
+
+    function choiceWindow() {
+        // MV: Window_Message._choiceWindow. MZ: Scene_Message creates
+        // _choiceListWindow and hands it to the message window.
+        return messageSubWindow(['_choiceWindow', '_choiceListWindow']);
     }
 
     // An event's "Select Item" command opens Window_EventItem over the map.
@@ -201,15 +242,21 @@
             return !!($gameMessage && $gameMessage.isItemChoice && $gameMessage.isItemChoice());
         }, false);
         if (!ok) return null;
-        var mw = messageWindow();
-        if (mw && mw._itemWindow) return mw._itemWindow;
-        var s = sceneOf();
-        if (s && s._messageWindow && s._messageWindow._itemWindow) return s._messageWindow._itemWindow;
-        return null;
+        // MV: _itemWindow. MZ: _eventItemWindow on scene and message window.
+        return messageSubWindow(['_itemWindow', '_eventItemWindow']);
     }
 
     // A pending SetChoices command is not the same as a choice the player can
     // pick: the text may still be typing. Only the open, active window counts.
+    function numberInputWindow() {
+        var ok = safe(function () {
+            return !!($gameMessage && $gameMessage.isNumberInput && $gameMessage.isNumberInput());
+        }, false);
+        if (!ok) return null;
+        // MV: _numberWindow. MZ: _numberInputWindow.
+        return messageSubWindow(['_numberWindow', '_numberInputWindow']);
+    }
+
     function choiceVisible() {
         var w = choiceWindow();
         if (!w) return false;
@@ -334,6 +381,20 @@
     // Only meaningful while a map event interpreter is running; otherwise
     // there is no event to attribute the message to, so report nothing
     // rather than a map id that would look like event context.
+    // Game_Interpreter keeps the running event in the numeric _eventId field
+    // and exposes it through eventId(). Reading _eventId as a function throws
+    // on the stock runtime, which silently dropped the event id from every
+    // message context and transfer_by_event log entry.
+    function interpreterEventId(interp) {
+        if (!interp) return null;
+        return safe(function () {
+            if (typeof interp.eventId === 'function') return interp.eventId();
+            if (typeof interp._eventId === 'number') return interp._eventId;
+            if (typeof interp._eventId === 'function') return interp._eventId();
+            return null;
+        }, null);
+    }
+
     function eventContext() {
         var interp = safe(function () { return inMap() ? $gameMap._interpreter : null; }, null);
         if (!interp) return null;
@@ -344,9 +405,7 @@
         var out = {};
         var mapId = safe(function () { return inMap() ? $gameMap.mapId() : null; }, null);
         if (mapId) out.map_id = mapId;
-        var eventId = safe(function () {
-            return typeof interp._eventId === 'function' ? interp._eventId() : null;
-        }, null);
+        var eventId = interpreterEventId(interp);
         if (eventId) out.event_id = eventId;
         var commonId = safe(function () { return interp._commonEventId; }, null);
         if (commonId) out.common_event_id = commonId;
@@ -399,6 +458,19 @@
             choices = ($gameMessage._choices || []).map(function (c) { return cleanText(c); });
         }
         var speaker = $gameMessage._speakerName || $gameMessage._speaker || null;
+        var number = null;
+        if (waiting === 'number') {
+            var nw = numberInputWindow();
+            number = {
+                value: nw ? safe(function () {
+                    return typeof nw.number === 'function' ? nw.number() : nw._number;
+                }, null) : null,
+                max_digits: safe(function () {
+                    return (nw && nw._maxDigits) || $gameMessage.numberInputMaxDigits();
+                }, null),
+                variable_id: safe(function () { return $gameMessage.numberInputVariableId(); }, null)
+            };
+        }
         var mw = messageWindow();
         var info = {
             active: true,
@@ -409,6 +481,9 @@
             speaker: speaker ? String(speaker) : null,
             window_hidden: !!(mw && typeof mw.isHidden === 'function' && mw.isHidden())
         };
+        // Only present during number input, where it carries the current
+        // value/digits/variable; a permanent null elsewhere is noise.
+        if (waiting === 'number') info.number = number;
         if (!info.text) {
             var imageText = dtextText();
             if (imageText) {
@@ -652,12 +727,32 @@
         });
     }
 
+    // Turn count lives on $gameTroop in both stock engines
+    // (Game_Troop.turnCount). BattleManager._turn exists in MV but not MZ,
+    // so reading it alone reported null for every MZ battle.
+    function battleTurn() {
+        return safe(function () {
+            if (typeof $gameTroop !== 'undefined' && $gameTroop &&
+                    typeof $gameTroop.turnCount === 'function') {
+                var n = $gameTroop.turnCount();
+                if (typeof n === 'number') return n;
+            }
+            return typeof BattleManager._turn === 'number' ? BattleManager._turn : null;
+        }, null);
+    }
+
     function battleInfo() {
         var s = sceneOf();
         if (!(s instanceof Scene_Battle)) return null;
         var info = { phase: null, turn: null, inputting: false, active_window: null, enemies: [], party: partyInfo() };
         try { info.phase = BattleManager._phase || null; } catch (e) {}
-        try { info.turn = BattleManager._turn || null; } catch (e) {}
+        // MZ time-progress battle: actors input when their gauge fills, not
+        // in a single party-wide input phase. Say so, so the agent does not
+        // read the gaps between commands as a stuck battle.
+        if (safe(function () { return BattleManager.isTpb && BattleManager.isTpb(); }, false)) {
+            info.tpb = true;
+        }
+        info.turn = battleTurn();
         try { info.inputting = !!(BattleManager.isInputting && BattleManager.isInputting()); } catch (e) {}
         try {
             if (info.inputting && BattleManager.actor()) info.actor = actorBrief(BattleManager.actor());
@@ -812,15 +907,22 @@
     // The stock savefile window keeps no item list: it draws straight from
     // DataManager global info. Read the slots explicitly so the agent knows
     // which ones exist before pressing ok and overwriting a save.
-    // Stock MV 1.6.1 has no DataManager.savefileInfo; the save-list windows
+    // Stock MV 1.6.1 has no DataManager.savefileInfo; its save-list windows
     // use isThisGameFile (globalId/title check) plus loadSavefileInfo, which
-    // reads the same global.rpgsave metadata they render.
+    // reads the same global.rpgsave metadata they render. MZ inverted the
+    // pair: savefileInfo(savefileId) reads the in-memory global info and
+    // loadSavefileInfo does not exist. Slot ids are 1-based on both (MZ's
+    // autosave is id 0 and never appears in the list window).
     function savefileSlots() {
         var max = clamp(safe(function () { return DataManager.maxSavefiles(); }, 20), 1, 100);
         var out = [];
         for (var i = 1; i <= max; i++) {
             var exists = !!safe(function () { return DataManager.isThisGameFile(i); }, false);
-            var info = exists ? safe(function () { return DataManager.loadSavefileInfo(i); }, null) : null;
+            var info = exists ? safe(function () {
+                return typeof DataManager.savefileInfo === 'function'
+                    ? DataManager.savefileInfo(i)
+                    : DataManager.loadSavefileInfo(i);
+            }, null) : null;
             var slot = { index: i - 1, file_id: i, exists: exists };
             if (info) {
                 if (info.timestamp) {
@@ -925,12 +1027,12 @@
                 if (c && windowDisplayName(c).indexOf('Window_') === 0) add(c);
             }
         }
-        // Choice/number/event-item windows live inside the message window.
-        if (opts.withMessage && s._messageWindow) {
-            var mw = s._messageWindow;
-            add(mw._choiceWindow);
-            add(mw._numberWindow);
-            add(mw._itemWindow);
+        // Choice/number/event-item windows may live inside the message
+        // window instead of the window layer.
+        if (opts.withMessage) {
+            add(choiceWindow());
+            add(messageSubWindow(['_numberWindow', '_numberInputWindow']));
+            add(messageSubWindow(['_itemWindow', '_eventItemWindow']));
         }
         return out;
     }
@@ -992,6 +1094,7 @@
     function briefState() {
         var st = {
             tick: tick,
+            engine: ENGINE,
             scene: sceneTag(),
             settled: false,
             map: null,
@@ -2159,10 +2262,9 @@
         var py = $gamePlayer.y;
         var prevPos = logWatch.player;
         if (prevPos && Math.abs(px - prevPos.x) + Math.abs(py - prevPos.y) > 2) {
-            var eventId = safe(function () {
-                var interp = $gameMap._interpreter;
-                return interp && interp._eventId ? interp._eventId() : null;
-            }, null);
+            var eventId = interpreterEventId(safe(function () {
+                return $gameMap._interpreter;
+            }, null));
             pushLog('transfer_by_event', {
                 from: { x: prevPos.x, y: prevPos.y },
                 to: { x: px, y: py },
@@ -2987,6 +3089,20 @@
         ].join('|');
     }
 
+    // Is this window the save-slot list on a save screen, where ok writes the
+    // slot under the cursor? MV tags it through Scene_File.mode() and
+    // Window_SavefileList._mode; MZ does not reliably set either, so the
+    // scene class is the fallback signal there.
+    function isSaveModeWindow(w) {
+        if (!w || windowDisplayName(w) !== 'Window_SavefileList') return false;
+        if (w._mode === 'save') return true;
+        var s = sceneOf();
+        if (s && typeof s.mode === 'function' && safe(function () { return s.mode(); }, null) === 'save') {
+            return true;
+        }
+        return sceneTag() === 'save';
+    }
+
     // A Window_SavefileList in save mode. Pressing ok there writes the slot
     // under the cursor, so a blind ok can overwrite an old save.
     function activeSavefileWindow() {
@@ -3001,13 +3117,21 @@
             }
         }
         if (!w || !windowLive(w)) return null;
-        var mode = safe(function () { return typeof s.mode === 'function' ? s.mode() : null; }, null);
-        if (!mode) mode = safe(function () { return w._mode; }, null);
-        return String(mode || '') === 'save' ? w : null;
+        return isSaveModeWindow(w) ? w : null;
     }
 
+    // The slot `select` last focused on a save screen. The ok guard below
+    // authorizes writing that slot only: focusing slot 0, moving the cursor
+    // to slot 5 and pressing ok must not overwrite slot 5.
     var savePickScene = null;
     var savePickWin = null;
+    var savePickSlot = null;
+
+    function clearSavePick() {
+        savePickScene = null;
+        savePickWin = null;
+        savePickSlot = null;
+    }
 
     HANDLERS.input = function (job) {
         var btn = String(job.args.button || '').toLowerCase();
@@ -3035,15 +3159,28 @@
 
         if (btn === 'ok') {
             var saveWin = activeSavefileWindow();
-            if (saveWin && !(savePickScene === sceneOf() && savePickWin === saveWin)) {
-                job.effect.slot = safe(function () { return saveWin.index(); }, null);
-                job.effect.exists = safe(function () {
-                    return DataManager.isThisGameFile(saveWin.index() + 1);
-                }, null);
-                job.effect.hint = 'Read ui.windows[].index and slots, then choose the slot with select ' +
-                    'before pressing ok; a blind ok overwrites the slot under the cursor.';
-                finishJob(job, 'error', job.effect, { reason: 'save_slot_not_chosen' });
-                return;
+            if (saveWin) {
+                var cursorSlot = safe(function () { return saveWin.index(); }, null);
+                var authorized = savePickScene === sceneOf() && savePickWin === saveWin &&
+                    savePickSlot !== null && savePickSlot === cursorSlot;
+                if (!authorized) {
+                    job.effect.slot = cursorSlot;
+                    job.effect.focused_slot =
+                        (savePickScene === sceneOf() && savePickWin === saveWin) ? savePickSlot : null;
+                    job.effect.exists = safe(function () {
+                        return DataManager.isThisGameFile(saveWin.index() + 1);
+                    }, null);
+                    job.effect.hint = 'Read ui.windows[].index and slots, then choose the slot with select ' +
+                        'before pressing ok; a blind ok overwrites the slot under the cursor, and moving ' +
+                        'the cursor after focusing does not move the authorization with it.';
+                    finishJob(job, 'error', job.effect, { reason: 'save_slot_not_chosen' });
+                    return;
+                }
+                // One authorization, one write: a second ok needs a fresh
+                // select, so a stale marker cannot write again later.
+                clearSavePick();
+            } else if (savePickScene && savePickScene !== sceneOf()) {
+                clearSavePick();
             }
         }
 
@@ -3181,6 +3318,19 @@
                 return;
             }
             var mi2 = safe(messageInfo, null);
+            // Number input and Select Item are decision points too: tapping
+            // ok here would submit the default value/item, which is exactly
+            // what advance promises never to choose. Stop and report, the
+            // same as a choice window. waiting_for is set while the text is
+            // still typing, so this also avoids a tap landing the frame the
+            // window activates.
+            if (mi2 && (mi2.waiting_for === 'number' || mi2.waiting_for === 'item')) {
+                j.effect.stop = mi2.waiting_for === 'number' ? 'number_input' : 'item_input';
+                j.effect.message = mi2;
+                if (mi2.text && mi2.text !== lastText) j.effect.pages.push(mi2.text);
+                finishAdvance(j, 'done');
+                return;
+            }
             if (mi2 && mi2.text && mi2.text !== lastText) {
                 lastText = mi2.text;
                 j.effect.pages.push(mi2.text);
@@ -3238,8 +3388,149 @@
         return null;
     }
 
+    // Number input (a password, a price, a count) is driven digit by digit:
+    // left/right move the cursor, up/down change the digit with wraparound.
+    // select takes the whole value and works out the taps, so the agent does
+    // not have to simulate a keypad one press per tool call.
+    function selectNumberInput(job, win) {
+        var requested = parseInt(job.args.value, 10);
+        if (isNaN(requested) || requested < 0) {
+            finishJob(job, 'error', { message: safe(messageInfo, null) },
+                { reason: 'number_input_needs_value' });
+            return;
+        }
+        var maxDigits = clamp(safe(function () {
+            return win._maxDigits || $gameMessage.numberInputMaxDigits();
+        }, 0) || String(requested).length, 1, 10);
+        var maxValue = Math.pow(10, maxDigits) - 1;
+        var target = Math.min(requested, maxValue);
+        var digits = String(target);
+        while (digits.length < maxDigits) digits = '0' + digits;
+        job.effect = {
+            value: target,
+            requested_value: requested,
+            max_digits: maxDigits,
+            label: digits,
+            selected: null,
+            window: 'Window_NumberInput'
+        };
+        if (target !== requested) job.effect.clamped = true;
+        var variableId = safe(function () { return $gameMessage.numberInputVariableId(); }, null);
+        var lastSignature = null;
+        var stuck = 0;
+        var confirmed = false;
+        var confirmedAt = 0;
+        var confirmTaps = 0;
+        // waiting_for reports "number" while the message text is still
+        // typing, before Window_NumberInput.start() activates the window.
+        // Taps sent then are swallowed, so only drive a window that is
+        // actually accepting input.
+        var windowReady = function (w) {
+            return !!(w && w.active && windowLive(w));
+        };
+        var readValue = function (w) {
+            return safe(function () {
+                return typeof w.number === 'function' ? w.number() : w._number;
+            }, null);
+        };
+        job.handler = function (j, t) {
+            if (!act(j, 90)) return;
+            var cur = numberInputWindow();
+            if (!cur) {
+                // Confirming closes the window; that is the success path.
+                if (confirmed) {
+                    j.effect.selected = target;
+                    finishJob(j, 'done', j.effect);
+                } else {
+                    finishJob(j, 'error', j.effect, { reason: 'number_input_lost' });
+                }
+                return;
+            }
+            if (confirmed) {
+                // ok is in flight, but do not wait forever: a swallowed tap
+                // used to hang here until the job timeout. A window that is
+                // still active with the target value after a grace period
+                // never saw the tap, so re-tap a bounded number of times. A
+                // window that went inactive, changed value or moved to a
+                // different variable is a chained second number input (or
+                // the close animation): the first one was accepted, and
+                // tapping ok again would submit the second one's default.
+                var curVariable = safe(function () {
+                    return $gameMessage.numberInputVariableId();
+                }, null);
+                if (!windowReady(cur) || readValue(cur) !== target ||
+                        (variableId !== null && curVariable !== null && curVariable !== variableId)) {
+                    if (t - confirmedAt > 300) {
+                        j.effect.selected = target;
+                        finishJob(j, 'done', j.effect);
+                    }
+                    return;
+                }
+                if (t - confirmedAt > 600) {
+                    if (confirmTaps >= 4) {
+                        finishJob(j, 'error', j.effect, { reason: 'number_input_stuck' });
+                        return;
+                    }
+                    VInput.tap('ok', 60);
+                    confirmTaps++;
+                    confirmedAt = t;
+                }
+                return;
+            }
+            if (!windowReady(cur)) {
+                // Text still typing (or the window still opening). Waiting
+                // here must not count toward the stuck limit: long pages
+                // type for longer than that limit.
+                stuck = 0;
+                lastSignature = null;
+                return;
+            }
+            var value = readValue(cur);
+            var cursor = safe(function () { return cur.index(); }, 0);
+            if (typeof value !== 'number' || isNaN(value)) {
+                finishJob(j, 'error', j.effect, { reason: 'number_input_unreadable' });
+                return;
+            }
+            var signature = value + ':' + cursor;
+            if (signature === lastSignature) {
+                stuck++;
+                if (stuck >= 30) {
+                    finishJob(j, 'error', j.effect, { reason: 'number_input_stuck' });
+                    return;
+                }
+            } else {
+                stuck = 0;
+                lastSignature = signature;
+            }
+            var current = String(value);
+            while (current.length < maxDigits) current = '0' + current;
+            var diffAt = -1;
+            for (var i = 0; i < maxDigits; i++) {
+                if (current[i] !== digits[i]) { diffAt = i; break; }
+            }
+            if (diffAt < 0) {
+                VInput.tap('ok', 60);
+                confirmed = true;
+                confirmTaps = 1;
+                confirmedAt = t;
+                j.nextAt = now() + 300;
+                return;
+            }
+            if (cursor < diffAt) { VInput.tap('right', 50); return; }
+            if (cursor > diffAt) { VInput.tap('left', 50); return; }
+            var step = (Number(digits[diffAt]) - Number(current[diffAt]) + 10) % 10;
+            VInput.tap(step <= 5 ? 'up' : 'down', 50);
+        };
+        job.handler(job, now());
+    }
+
     HANDLERS.select = function (job) {
         var args = job.args;
+        var numberWin = numberInputWindow();
+        if (numberWin) {
+            selectNumberInput(job, numberWin);
+            return;
+        }
         var mode = null;
         var w = null;
         var choices = [];
@@ -3258,7 +3549,7 @@
                 if (!w) {
                     var mi = safe(messageInfo, null);
                     if (mi && mi.waiting_for === 'number') {
-                        finishJob(job, 'error', { message: mi }, { reason: 'number_input_not_supported' });
+                        finishJob(job, 'error', { message: mi }, { reason: 'number_input_needs_value' });
                         return;
                     }
                     // The previous input menu may still be opening its scene.
@@ -3369,10 +3660,20 @@
             if (j.data.phase === 'navigate') {
                 var cur = typeof curW.index === 'function' ? curW.index() : -1;
                 if (cur === j.data.target) {
-                    if (j.data.mode === 'window' &&
-                            safe(function () { return curW._mode === 'save'; }, false)) {
+                    if (j.data.mode === 'window' && isSaveModeWindow(curW)) {
+                        // On a save screen select only focuses the slot. The
+                        // confirm tap would write the save immediately, which
+                        // is exactly what the save_slot_not_chosen guard on
+                        // `input ok` exists to prevent; the caller presses ok
+                        // itself once it has seen which slot is focused.
                         savePickScene = sceneOf();
                         savePickWin = curW;
+                        savePickSlot = j.data.target;
+                        j.effect.focused = true;
+                        j.effect.slot = j.data.target;
+                        j.effect.hint = 'Slot focused, not written. Press input ok to overwrite this slot.';
+                        finishJob(j, 'done', j.effect);
+                        return;
                     }
                     j.data.phase = 'confirm';
                     j.data.stuck = 0;
@@ -3604,7 +3905,7 @@
         var d = job.data;
         if (d.pressed && d.pending && d.pending.command) {
             job.effect.issued.push({
-                turn: safe(function () { return BattleManager._turn; }, null),
+                turn: battleTurn(),
                 actor: d.pending.actor || null,
                 command: d.pending.command,
                 skill: d.pending.skill || null,
@@ -3842,7 +4143,7 @@
                 }
                 return;
             }
-            var turn = safe(function () { return BattleManager._turn; }, null);
+            var turn = battleTurn();
             if (typeof turn === 'number') {
                 j.effect.turn = turn;
                 if (lastTurn === null) {
@@ -3859,7 +4160,7 @@
                 inputting = !!(BattleManager.isInputting && BattleManager.isInputting());
                 actor = inputting ? BattleManager.actor() : null;
             } catch (e) {}
-            // Some custom battle systems leave _turn stuck at 0. Count the
+            // Some custom battle systems leave the turn count stuck at 0. Count the
             // action phase ending and input coming back as one round, so
             // effect.turns still reports something useful.
             if (inputting && j.data.sawActionPhase) {
@@ -4055,14 +4356,75 @@
         if (kind === 'skills') return safe(function () { return $dataSkills; }, null);
         if (kind === 'enemies') return safe(function () { return $dataEnemies; }, null);
         if (kind === 'states') return safe(function () { return $dataStates; }, null);
+        if (kind === 'actors') return safe(function () { return $dataActors; }, null);
+        if (kind === 'classes') return safe(function () { return $dataClasses; }, null);
         return null;
+    }
+
+    // Trait codes are shared by actors, classes, enemies, states and equips;
+    // one table keeps the descriptors from drifting apart per database kind.
+    var TRAIT_NAMES = {
+        11: 'element_rate', 12: 'debuff_rate', 13: 'state_rate', 14: 'state_resist',
+        21: 'parameter_rate', 22: 'xparam', 23: 'sparam',
+        31: 'attack_element', 32: 'attack_state', 33: 'attack_speed', 34: 'attack_times',
+        41: 'add_skill_type', 42: 'seal_skill_type', 43: 'add_skill', 44: 'seal_skill',
+        51: 'equip_weapon_type', 52: 'equip_armor_type', 53: 'lock_equip',
+        54: 'seal_equip', 55: 'slot_type', 61: 'action_plus',
+        62: 'special_flag', 63: 'collapse_type', 64: 'party_ability'
+    };
+
+    function describeTraits(traits) {
+        return (traits || []).map(function (trait) {
+            return {
+                code: trait.code,
+                name: TRAIT_NAMES[trait.code] || 'unknown',
+                data_id: trait.dataId,
+                value: trait.value
+            };
+        });
     }
 
     function describeDatabaseEntry(kind, entry) {
         if (!entry || !entry.id || !entry.name) return null;
         var out = { id: entry.id, name: String(entry.name) };
         if (entry.description) out.description = cleanText(String(entry.description));
-        if (kind === 'items') {
+        if (kind === 'actors') {
+            if (entry.nickname) out.nickname = String(entry.nickname);
+            out.class_id = entry.classId;
+            out.class_name = databaseName(safe(function () { return $dataClasses; }, null), entry.classId);
+            out.initial_level = entry.initialLevel;
+            out.max_level = entry.maxLevel;
+            if (entry.characterName) out.character_name = String(entry.characterName);
+            if (entry.faceName) out.face_name = String(entry.faceName);
+            out.equips = (entry.equips || []).slice();
+            out.traits = describeTraits(entry.traits);
+        } else if (kind === 'classes') {
+            out.exp_params = (entry.expParams || []).slice();
+            // Full curves are 8x100 numbers; sample the levels an agent
+            // actually compares when judging whether a class is viable.
+            var paramNames = ['mhp', 'mmp', 'atk', 'def', 'mat', 'mdf', 'agi', 'luk'];
+            var sampled = {};
+            for (var pi2 = 0; pi2 < paramNames.length; pi2++) {
+                var curve = entry.params && entry.params[pi2];
+                if (!curve) continue;
+                sampled[paramNames[pi2]] = {
+                    lv1: curve[1],
+                    lv50: curve[Math.min(50, curve.length - 1)],
+                    lv99: curve[Math.min(99, curve.length - 1)]
+                };
+            }
+            out.params = sampled;
+            var skillTable = safe(function () { return $dataSkills; }, null);
+            out.learnings = (entry.learnings || []).map(function (learning) {
+                return {
+                    level: learning.level,
+                    skill_id: learning.skillId,
+                    skill_name: databaseName(skillTable, learning.skillId),
+                    note: learning.note ? String(learning.note) : null
+                };
+            });
+            out.traits = describeTraits(entry.traits);
+        } else if (kind === 'items') {
             out.key_item = entry.itypeId === 2;
             if (typeof entry.price === 'number') out.price = entry.price;
         } else if (kind === 'weapons' || kind === 'armors') {
@@ -4152,23 +4514,7 @@
                     denominator: drop.denominator
                 };
             });
-            var traitNames = {
-                11: 'element_rate', 12: 'debuff_rate', 13: 'state_rate', 14: 'state_resist',
-                21: 'parameter_rate', 22: 'xparam', 23: 'sparam',
-                31: 'attack_element', 32: 'attack_state', 33: 'attack_speed', 34: 'attack_times',
-                41: 'add_skill_type', 42: 'seal_skill_type', 43: 'add_skill', 44: 'seal_skill',
-                51: 'equip_weapon_type', 52: 'equip_armor_type', 53: 'lock_equip',
-                54: 'seal_equip', 55: 'slot_type', 61: 'action_plus',
-                62: 'special_flag', 63: 'collapse_type', 64: 'party_ability'
-            };
-            out.traits = (entry.traits || []).map(function (trait) {
-                return {
-                    code: trait.code,
-                    name: traitNames[trait.code] || 'unknown',
-                    data_id: trait.dataId,
-                    value: trait.value
-                };
-            });
+            out.traits = describeTraits(entry.traits);
         } else if (kind === 'states') {
             var restrictions = {
                 0: 'none', 1: 'cannot_move', 2: 'attack_enemy',
@@ -4190,23 +4536,7 @@
                 already_affected: cleanText(entry.message2 || ''),
                 removed: cleanText(entry.message4 || '')
             };
-            var stateTraitNames = {
-                11: 'element_rate', 12: 'debuff_rate', 13: 'state_rate', 14: 'state_resist',
-                21: 'parameter_rate', 22: 'xparam', 23: 'sparam',
-                31: 'attack_element', 32: 'attack_state', 33: 'attack_speed', 34: 'attack_times',
-                41: 'add_skill_type', 42: 'seal_skill_type', 43: 'add_skill', 44: 'seal_skill',
-                51: 'equip_weapon_type', 52: 'equip_armor_type', 53: 'lock_equip',
-                54: 'seal_equip', 55: 'slot_type', 61: 'action_plus',
-                62: 'special_flag', 63: 'collapse_type', 64: 'party_ability'
-            };
-            out.traits = (entry.traits || []).map(function (trait) {
-                return {
-                    code: trait.code,
-                    name: stateTraitNames[trait.code] || 'unknown',
-                    data_id: trait.dataId,
-                    value: trait.value
-                };
-            });
+            out.traits = describeTraits(entry.traits);
         }
         return out;
     }
@@ -4313,7 +4643,7 @@
             if (entries.length > max) entries = entries.slice(0, max);
             return { kind: kind, named_only: !args.all, entries: entries, total: total };
         }
-        if (kind === 'items' || kind === 'weapons' || kind === 'armors' || kind === 'skills' || kind === 'enemies' || kind === 'states') {
+        if (kind === 'items' || kind === 'weapons' || kind === 'armors' || kind === 'skills' || kind === 'enemies' || kind === 'states' || kind === 'actors' || kind === 'classes') {
             var table = databaseTable(kind);
             if (!table) throw new Error('database_not_loaded');
             var asked = Array.isArray(args.ids) ? args.ids : null;
@@ -4570,28 +4900,48 @@
         }
         job.effect = { action: want };
         job.data.phase = 'command';
-        var t0 = now();
+        var loadingSince = null;
         job.handler = function (j, t) {
             var scene = sceneTag();
-            if (want === 'continue' && (scene === 'load')) {
-                if (!act(j, 200)) return;
-                VInput.tap('ok', 60);
-                j.data.phase = 'loading';
-                return;
-            }
             if (j.data.phase === 'loading') {
+                // Checked before the load-scene tap below: while loading,
+                // the scene stays 'load' (MZ reads through a promise), and
+                // tapping ok again would queue another loadGame. One tap,
+                // then wait for the map or the timeout. A failed MZ load
+                // reactivates the file window in this scene, so without
+                // the timeout this would re-tap until the job deadline.
                 if (scene === 'map') {
                     j.effect.loaded = true;
                     finishJob(j, 'done', j.effect);
                     return;
                 }
-                if (t - t0 > 8000) {
+                if (scene === 'title') {
+                    finishJob(j, 'partial', j.effect, { reason: 'load_failed' });
+                    return;
+                }
+                if (loadingSince !== null && t - loadingSince > 8000) {
                     finishJob(j, 'partial', j.effect, { reason: 'load_timeout' });
                 }
                 return;
             }
+            if (want === 'continue' && scene === 'load') {
+                // MV loads synchronously and leaves this scene on the first
+                // tap. Tap once, then the loading branch above waits.
+                if (!act(j, 1500)) return;
+                VInput.tap('ok', 60);
+                j.data.phase = 'loading';
+                loadingSince = t;
+                return;
+            }
             if (scene !== 'title') {
-                if (scene === 'load') { j.data.phase = 'loading'; return; }
+                if (scene === 'load') {
+                    // Reached the file list without the continue tap above
+                    // (e.g. action 'new' routed here by a custom title):
+                    // treat it as loading so the timeout still applies.
+                    j.data.phase = 'loading';
+                    loadingSince = t;
+                    return;
+                }
                 if (scene === 'options') {
                     finishJob(j, 'done', j.effect);
                     return;
@@ -4733,8 +5083,9 @@
             return;
         }
         if (action === 'delete') {
-            if (id && checkpoints[id]) { delete checkpoints[id]; }
-            finishJob(job, 'done', { action: 'delete', id: id, existed: !!id });
+            var existed = !!(id && checkpoints[id]);
+            if (existed) delete checkpoints[id];
+            finishJob(job, 'done', { action: 'delete', id: id, existed: existed });
             return;
         }
         if (action === 'load') {
@@ -4952,6 +5303,7 @@
                 plugin: VERSION,
                 game: {
                     title: (typeof $dataSystem !== 'undefined' && $dataSystem) ? $dataSystem.gameTitle : '',
+                    engine: ENGINE,
                     rpgmaker: (typeof Utils !== 'undefined' && Utils.RPGMAKER_VERSION) || '',
                     version: (typeof $dataSystem !== 'undefined' && $dataSystem) ? $dataSystem.versionId : ''
                 }
@@ -5087,6 +5439,7 @@
     window.__MV_AI_BRIDGE__ = {
         version: VERSION,
         proto: PROTO,
+        engine: ENGINE,
         state: function () { return safe(briefState, null); },
         log: function () { return logItems.slice(); },
         job: function () { return activeJob ? activeJob.action : null; }

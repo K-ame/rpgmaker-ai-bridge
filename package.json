@@ -1,7 +1,7 @@
 {
   "name": "mv-ai-bridge",
   "version": "0.3.1",
-  "description": "Let AI agents play RPG Maker MV games through native MCP.",
+  "description": "Let AI agents play RPG Maker MV and MZ games through native MCP.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -27,6 +27,7 @@
   },
   "keywords": [
     "rpg-maker-mv",
+    "rpg-maker-mz",
     "mcp",
     "agent",
     "game-automation"
@@ -44,10 +45,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/K-ame/rpgmaker-mv-ai-bridge.git"
+    "url": "git+https://github.com/K-ame/rpgmaker-ai-bridge.git"
   },
   "bugs": {
-    "url": "https://github.com/K-ame/rpgmaker-mv-ai-bridge/issues"
+    "url": "https://github.com/K-ame/rpgmaker-ai-bridge/issues"
   },
-  "homepage": "https://github.com/K-ame/rpgmaker-mv-ai-bridge#readme"
+  "homepage": "https://github.com/K-ame/rpgmaker-ai-bridge#readme"
 }
