@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
+## v1.0.1
+
+- 修复 MZ 存档元数据及窗口索引映射（含自动存档），覆盖授权绑定实际存档 ID。
+- 隔离旧连接，断线取消插件任务，连接变化时停止 progress。
+- 多进程笔记写入加锁，写入前重新读取，保留有效恢复备份。
+- 拒绝空 Token，启动日志不再输出 Token，限制会话文件权限，原子替换安装文件。
+- 更新存在漏洞的依赖，迁移 Zod 4 record schema；协议仍为版本 1。
+- 自动化测试通过；真实 MZ 游戏仍待验证。
+
 ## v1.0.0
 
 - **仓库改名**：由 `rpgmaker-mv-ai-bridge` 改为 `rpgmaker-ai-bridge`，因为现在

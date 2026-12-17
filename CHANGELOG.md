@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.1
+
+- Correct MZ save metadata and map window indices to actual save file IDs, including autosave. Bind overwrite authorization to the file ID.
+- Isolate replaced sockets and cancel plugin jobs on disconnect; stop progress when the connection changes.
+- Serialize notes mutations across bridge processes, reload before writing, and preserve valid recovery backups.
+- Reject empty authentication tokens, stop printing tokens in startup logs, restrict session file permissions, and atomically replace installation files.
+- Update vulnerable dependencies and migrate record schemas to Zod 4. Protocol remains version 1.
+- Automated tests pass; real MZ runtime verification remains outstanding.
+
 ## v1.0.0
 
 - **Repository renamed** from `rpgmaker-mv-ai-bridge` to
