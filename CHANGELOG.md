@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.1
 
 - Tool profiles: `serve --profile minimal|standard|full` (or `MV_AI_BRIDGE_PROFILE`) narrows the visible MCP
   tools (10/19/21). Default remains `full`, so existing configs are unchanged.
@@ -9,9 +9,6 @@
   `ReadDelay` values; `install --freeze|--no-freeze` overrides.
 - Optional seeded randomness: plugin parameter `Seed` (or `install --seed`) makes `Math.random` deterministic,
   `observe` reports `state.rng`, and checkpoints save/restore the generator state. Off by default.
-
-## v1.0.1
-
 - Correct MZ save metadata and map window indices to actual save file IDs, including autosave. Bind overwrite authorization to the file ID.
 - Isolate replaced sockets and cancel plugin jobs on disconnect; stop progress when the connection changes.
 - Serialize notes mutations across bridge processes, reload before writing, and preserve valid recovery backups.

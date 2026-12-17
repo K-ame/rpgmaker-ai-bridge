@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
-## 未发布
+## v1.0.1
 
 - 工具分档：`serve --profile minimal|standard|full`（或 `MV_AI_BRIDGE_PROFILE`）收窄可见 MCP 工具
   （10/19/21 个）。默认仍为 `full`，已有配置不受影响。
@@ -10,9 +10,6 @@
   `FreezeWhileThinking`/`Seed`/`LogFile`/`ReadDelay`；`install --freeze|--no-freeze` 可覆盖。
 - 可选随机种子：插件参数 `Seed`（或 `install --seed`）使 `Math.random` 确定性化，`observe` 返回
   `state.rng`，检查点保存并恢复随机数状态。默认关闭。
-
-## v1.0.1
-
 - 修复 MZ 存档元数据及窗口索引映射（含自动存档），覆盖授权绑定实际存档 ID。
 - 隔离旧连接，断线取消插件任务，连接变化时停止 progress。
 - 多进程笔记写入加锁，写入前重新读取，保留有效恢复备份。

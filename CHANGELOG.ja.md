@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
-## 未リリース
+## v1.0.1
 
 - ツールプロファイル：`serve --profile minimal|standard|full`（または `MV_AI_BRIDGE_PROFILE`）で見える
   MCP ツールを絞れます（10/19/21 個）。既定は `full` のままです。
@@ -10,9 +10,6 @@
   再インストール時は既存の `FreezeWhileThinking`/`Seed`/`LogFile`/`ReadDelay` を保持します。
 - 任意の乱数シード：プラグインのパラメータ `Seed`（または `install --seed`）で `Math.random` が
   決定的になり、`observe` が `state.rng` を返し、チェックポイントが状態を保存・復元します。既定は無効です。
-
-## v1.0.1
-
 - MZ のセーブ情報とウィンドウのインデックス対応（オートセーブを含む）を修正し、上書き許可を実際のセーブ ID に紐付けました。
 - 古い接続を隔離し、切断時にプラグインのジョブを中止。接続が変わると progress を停止します。
 - 複数プロセスのノート書き込みをロックし、書き込み前に再読込、有効なバックアップを保持します。
