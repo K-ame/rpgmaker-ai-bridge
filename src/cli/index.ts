@@ -8,6 +8,7 @@ import { DEFAULT_HOST, DEFAULT_PORT, isLoopbackHost, VERSION } from './constants
 import { doctor } from './doctor.js';
 import { getOrCreateToken, isProcessRunning, readSession, removeSession, SESSION_FILE, TOKEN_FILE, writeSession } from './files.js';
 import { installPlugin, manualSnippet } from './install.js';
+import { parseToolProfile, TOOL_PROFILES } from '../profile.js';
 
 interface ParsedArgs {
   flags: Record<string, string | boolean>;
@@ -70,8 +71,8 @@ const HELP = `mv-ai-bridge ${VERSION}
 Let an AI agent play an RPG Maker MV or MZ game through native MCP.
 
 Usage:
-  mv-ai-bridge serve [--port 7321] [--host 127.0.0.1] [--stdio|--no-stdio]
-  mv-ai-bridge install <gameDir> [--port 7321]
+  mv-ai-bridge serve [--port 7321] [--host 127.0.0.1] [--stdio|--no-stdio] [--profile minimal|standard|full]
+  mv-ai-bridge install <gameDir> [--port 7321] [--freeze|--no-freeze] [--seed <seed>]
   mv-ai-bridge doctor [gameDir]
   mv-ai-bridge session
   mv-ai-bridge --help
@@ -81,12 +82,18 @@ serve:
   and exposes MCP at http://<host>:<port>/mcp (Streamable HTTP, bearer token).
   Stdio MCP is off by default; pass --stdio to speak MCP over stdin/stdout as
   well. It is never enabled implicitly, so piped or background runs keep a
-  clean stdout.
+  clean stdout. --profile narrows the visible MCP tools (minimal: core play
+  loop, standard: + exploration/memory, full: everything; default full, or
+  MV_AI_BRIDGE_PROFILE). Fewer tools means fewer wrong picks.
 
 install:
   Copies the plugin into the game's plugin folder (www/js/plugins/ on MV,
   js/plugins/ on MZ) and appends it to plugins.js. A one-time backup is
-  written to plugins.js.mv-ai-bridge.bak.
+  written to plugins.js.mv-ai-bridge.bak. New installs enable
+  FreezeWhileThinking (the map only freezes while the bridge is connected);
+  reinstalling preserves the existing FreezeWhileThinking/Seed/LogFile/
+  ReadDelay values unless --freeze/--no-freeze or --seed say otherwise.
+  --seed "" clears a previously set seed.
 
 Files:
   ~/.mv-ai-bridge/token         MCP bearer token
@@ -98,6 +105,15 @@ async function serve(args: ParsedArgs): Promise<void> {
   const host = typeof args.flags.host === 'string' ? args.flags.host : DEFAULT_HOST;
   const port = parsePort(args.flags.port);
   const token = typeof args.flags.token === 'string' ? args.flags.token : getOrCreateToken();
+  if (args.flags.profile === true) fail('--profile needs a value: minimal, standard or full.');
+  let profile;
+  try {
+    profile = parseToolProfile(
+      typeof args.flags.profile === 'string' ? args.flags.profile : process.env.MV_AI_BRIDGE_PROFILE,
+    );
+  } catch (err) {
+    fail((err as Error).message);
+  }
   if (!token.trim()) fail('Token must not be empty. Omit --token to generate a token.');
 
   if (!isLoopbackHost(host)) {
@@ -120,7 +136,7 @@ async function serve(args: ParsedArgs): Promise<void> {
   const core = new BridgeCore();
   let server;
   try {
-    server = await startServer({ host, port, token, core });
+    server = await startServer({ host, port, token, core, profile });
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'EADDRINUSE') {
@@ -142,6 +158,7 @@ async function serve(args: ParsedArgs): Promise<void> {
   log(`mv-ai-bridge ${VERSION}`);
   log(`  game WebSocket : ws://${host}:${port}/game`);
   log(`  MCP (HTTP)    : ${server.url}`);
+  log(`  tool profile  : ${profile} (${TOOL_PROFILES[profile].length} tools)`);
   log('  token         : (stored in session file; not printed)');
   // Absolute paths: with WSL the bridge and the game can have different HOMEs,
   // and a relative "~/.mv-ai-bridge" hides which side actually holds the token.
@@ -167,7 +184,7 @@ async function serve(args: ParsedArgs): Promise<void> {
   statusTimer.unref?.();
 
   if (wantStdio) {
-    const mcp = createMcpServer(core);
+    const mcp = createMcpServer(core, profile);
     const transport = new StdioServerTransport();
     await mcp.connect(transport);
     log('  MCP (stdio)   : connected to this process');
@@ -194,8 +211,12 @@ function install(args: ParsedArgs): void {
   const gameDir = typeof args.flags.dir === 'string' ? args.flags.dir : args.positional[0];
   if (!gameDir) fail('Usage: mv-ai-bridge install <gameDir> [--port 7321]');
   const port = parsePort(args.flags.port);
+  if (args.flags.seed === true) fail('--seed needs a value (use --seed "" to clear).');
   try {
-    const result = installPlugin(gameDir, port, args.flags.debug === true);
+    const result = installPlugin(gameDir, port, args.flags.debug === true, {
+      freeze: args.flags.freeze === true ? true : args.flags['no-freeze'] === true ? false : undefined,
+      seed: typeof args.flags.seed === 'string' ? args.flags.seed : undefined,
+    });
     if (result.layout.warning) log(`Warning: ${result.layout.warning}`);
     log(`Installed ${result.entry.name} into ${result.pluginPath}`);
     log(`Updated ${result.layout.pluginsJs}`);

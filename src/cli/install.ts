@@ -40,7 +40,16 @@ export interface InstallResult {
   entry: PluginEntry;
 }
 
-export function installPlugin(gameDir: string, port: number, debug = false): InstallResult {
+export interface InstallOptions {
+  // Undefined preserves the existing entry's value on reinstall; a fresh
+  // install defaults FreezeWhileThinking on (it only freezes while the
+  // bridge is connected, so playing without the agent is unaffected) and
+  // Seed off.
+  freeze?: boolean;
+  seed?: string;
+}
+
+export function installPlugin(gameDir: string, port: number, debug = false, options: InstallOptions = {}): InstallResult {
   const layout = findProject(gameDir);
   if (!layout) {
     throw new Error(
@@ -58,6 +67,10 @@ export function installPlugin(gameDir: string, port: number, debug = false): Ins
   const dest = path.join(layout.pluginsDir, `${PLUGIN_NAME}.js`);
   const source = pluginSource();
 
+  const previous = entries.find((e) => e && e.name === PLUGIN_NAME);
+  const prevParams = (previous && previous.parameters) || {};
+  const keep = (key: string, fallback: string): string =>
+    typeof prevParams[key] === 'string' && prevParams[key] !== '' ? prevParams[key] : fallback;
   const filtered = entries.filter((e) => e && e.name !== PLUGIN_NAME);
   const entry: PluginEntry = {
     name: PLUGIN_NAME,
@@ -71,7 +84,11 @@ export function installPlugin(gameDir: string, port: number, debug = false): Ins
       // here still works when the files cannot see each other.
       Token: getOrCreateToken(),
       Debug: debug ? 'true' : 'false',
-      FreezeWhileThinking: 'false',
+      FreezeWhileThinking:
+        options.freeze !== undefined ? String(options.freeze) : keep('FreezeWhileThinking', 'true'),
+      Seed: options.seed !== undefined ? options.seed : keep('Seed', ''),
+      LogFile: keep('LogFile', ''),
+      ReadDelay: keep('ReadDelay', '2000'),
     },
   };
   filtered.push(entry);
@@ -106,7 +123,8 @@ export function manualSnippet(port: number): string {
         Port: String(port),
         Token: getOrCreateToken(),
         Debug: 'false',
-        FreezeWhileThinking: 'false',
+        FreezeWhileThinking: 'true',
+        Seed: '',
       },
     },
     null,

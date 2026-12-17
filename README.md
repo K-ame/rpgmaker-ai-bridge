@@ -94,6 +94,7 @@ game would be rejected), and warns when the installed plugin version differs fro
 node dist/cli/index.js serve            # HTTP MCP + game WebSocket
 node dist/cli/index.js serve --stdio    # also speak MCP over stdin/stdout
 node dist/cli/index.js serve --no-stdio # HTTP only
+node dist/cli/index.js serve --profile standard # fewer visible tools
 ```
 
 Default address is `127.0.0.1:7321`. The bridge writes the live token and URL to `~/.mv-ai-bridge/session.json`;
@@ -126,6 +127,13 @@ Or connect over HTTP. The token is in `~/.mv-ai-bridge/token`:
   }
 }
 ```
+
+### Tool profiles
+
+`serve --profile minimal|standard|full` (or `MV_AI_BRIDGE_PROFILE`) narrows which MCP tools the agent can see:
+`minimal` (10) is the core play loop, `standard` (19) adds exploration, party management and long-term memory,
+`full` (21, the default) adds the `input` and `game_data` escape hatches. Fewer visible tools means fewer wrong
+picks; the default stays `full` so existing configs keep every tool. `/health` reports the active profile.
 
 ## Files
 
@@ -270,8 +278,10 @@ shorthand for `www/mv-ai-bridge.log` on MV and `mv-ai-bridge.log` on MZ. The fil
 
 ### Freeze while thinking
 
-Set the plugin parameter `FreezeWhileThinking` to `true` (default `false`; edit the entry in `plugins.js`, or
-re-run `install` and change it) to pause map updates whenever the game is settled and no bridge action is running. The scene keeps
+New installs enable the plugin parameter `FreezeWhileThinking` (reinstalling preserves your existing value;
+`install --no-freeze` opts out). It pauses map updates whenever the bridge is connected, the game is settled and
+no bridge action is running. While the bridge is disconnected it never freezes, so launching the game without
+the agent plays normally. The scene keeps
 rendering; bridge actions (walking, menus) unfreeze the world while they run. Only the world simulation (event
 movement, parallel events) stops. `observe` then reports `state.world_frozen: true`.
 
@@ -356,6 +366,14 @@ dies with the game process and never appears in the game's load menu.
 - `load` works from any scene (including game over). Like the game's own load, it rebuilds the game objects first,
   because the save contents do not include `$gameTemp`, `$gameMessage` or `$gameTroop`; a pending message, choice or
   reserved common event from before the load does not survive it.
+
+### Seeded randomness
+
+Set the plugin parameter `Seed` (or `install --seed <seed>`) to replace `Math.random` with a deterministic
+generator: encounters, damage and escape rolls replay identically, `observe` reports `state.rng`, and checkpoints
+save and restore the generator state, so retrying a room from a checkpoint replays the same rolls. It is opt-in
+because it changes every roll in the game, including other plugins'; plugins earlier in the list still ran their
+init with the real `Math.random`. Leave it empty (the default) for normal randomness; `install --seed ""` clears it.
 
 ## Uninstall
 

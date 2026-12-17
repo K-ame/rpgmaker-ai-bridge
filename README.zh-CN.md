@@ -250,8 +250,8 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
 
 ### 思考时冻结世界
 
-把插件参数 `FreezeWhileThinking` 设为 `true`（默认 `false`；编辑 `plugins.js` 里的条目，或重新安装后修改），
-地图在游戏稳定、没有桥接动作运行时会暂停更新。画面继续渲染；桥接动作（移动、菜单）执行时会解除冻结。
+新安装默认开启插件参数 `FreezeWhileThinking`（重新安装保留已有值；`install --no-freeze` 可关闭）。
+桥接已连接、游戏稳定、没有桥接动作运行时，地图会暂停更新；桥接未连接时绝不冻结，不开代理直接玩不受影响。画面继续渲染；桥接动作（移动、菜单）执行时会解除冻结。
 只有世界模拟（事件移动、并行事件）停下，此时 `observe` 会返回 `state.world_frozen: true`。
 
 消息、选项、战斗或传送进行中不会冻结，对话和战斗动画照常播放。它能减少但不能替代 `avoid_hazard`：
@@ -262,6 +262,16 @@ stdio MCP 仅在显式传入 `--stdio` 时启用，绝不会根据 stdin 推断�
 NW.js 没有面向玩家的控制台，插件参数 `Debug` 在实际游玩里往往看不到输出。把 `LogFile` 设为路径
 （例如 `www/mv-ai-bridge.log`，相对路径按游戏工作目录解析）即可把同样的诊断写入文件：连接、每条命令与参数、
 任务结束状态和错误。设为 `true` 在 MV 等价于 `www/mv-ai-bridge.log`，在 MZ 等价于 `mv-ai-bridge.log`。文件只追加，不会自动轮换。
+
+### 工具分档与随机种子
+
+`serve --profile minimal|standard|full`（或环境变量 `MV_AI_BRIDGE_PROFILE`）可收窄代理可见的 MCP 工具：
+`minimal`（10 个）核心游玩循环，`standard`（19 个）加探索、队伍管理与长期记忆，`full`（21 个，默认）
+再加 `input` 与 `game_data` 两个兜底工具。工具越少越不容易选错；默认保持 `full`，已有配置不受影响。
+
+插件参数 `Seed`（或 `install --seed <seed>`）非空时用确定性随机数替换 `Math.random`：遇敌、伤害、逃跑
+判定可复现，`observe` 返回 `state.rng`，检查点保存并恢复随机数状态，重试同一房间会重放同样的判定。
+它会影响游戏内全部随机（含其他插件），所以默认关闭；`install --seed ""` 可清除。
 
 ### 地图上的怪物
 

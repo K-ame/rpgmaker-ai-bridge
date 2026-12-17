@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md) | [日本語](CHANGELOG.ja.md)
 
+## 未リリース
+
+- ツールプロファイル：`serve --profile minimal|standard|full`（または `MV_AI_BRIDGE_PROFILE`）で見える
+  MCP ツールを絞れます（10/19/21 個）。既定は `full` のままです。
+- `FreezeWhileThinking` は新規インストールで既定有効になり、ブリッジ接続中のみフリーズします。
+  再インストール時は既存の `FreezeWhileThinking`/`Seed`/`LogFile`/`ReadDelay` を保持します。
+- 任意の乱数シード：プラグインのパラメータ `Seed`（または `install --seed`）で `Math.random` が
+  決定的になり、`observe` が `state.rng` を返し、チェックポイントが状態を保存・復元します。既定は無効です。
+
 ## v1.0.1
 
 - MZ のセーブ情報とウィンドウのインデックス対応（オートセーブを含む）を修正し、上書き許可を実際のセーブ ID に紐付けました。

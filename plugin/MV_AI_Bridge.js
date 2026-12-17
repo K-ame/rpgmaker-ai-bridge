@@ -36,9 +36,20 @@
  *
  * @param FreezeWhileThinking
  * @text FreezeWhileThinking
- * @desc Pause map updates while no bridge action runs and the scene is settled.
+ * @desc Pause map updates while the bridge is connected, no bridge action
+ * runs and the scene is settled. No effect while the bridge is disconnected,
+ * so playing without the agent is unaffected.
  * @type boolean
- * @default false
+ * @default true
+ *
+ * @param Seed
+ * @text Seed
+ * @desc Optional deterministic random seed. When set, Math.random is
+ * replaced by a seeded generator so encounters, damage and escape rolls
+ * replay identically; checkpoints save and restore the generator state.
+ * Leave empty for the game's normal randomness.
+ * @type string
+ * @default
  *
  * @param LogFile
  * @text LogFile
@@ -94,10 +105,48 @@
     var READ_DELAY = clamp(
         params['ReadDelay'] === undefined ? 2000 : (parseInt(params['ReadDelay'], 10) || 0),
         0, 10000);
-    // Off by default: when on, the map stops updating while no job is running
+    // On for new installs: the map stops updating while no job is running
     // and the scene is settled, so the world does not move while the agent is
-    // thinking. Rendering and input polling continue, so the window still draws.
-    var FREEZE_WHILE_THINKING = String(params['FreezeWhileThinking'] || 'false') === 'true';
+    // thinking. Rendering and input polling continue, so the window still
+    // draws. worldFrozen() also requires a live bridge connection, so a
+    // player launching the game without the agent is never frozen. Entries
+    // written by older installs keep their explicit value.
+    var FREEZE_WHILE_THINKING = String(
+        params['FreezeWhileThinking'] === undefined ? 'true' : params['FreezeWhileThinking']) === 'true';
+
+    // Optional seeded randomness (design v0.2 8.9). Opt-in only: replacing
+    // Math.random changes every roll in the game, including other plugins',
+    // so an empty Seed leaves the engine untouched. mulberry32 keeps the
+    // whole generator state in one 32-bit integer, which is what makes
+    // checkpoint save/restore of the sequence trivial. Installed here, at
+    // plugin load; plugins earlier in the list already ran their init with
+    // the real Math.random, gameplay rolls after boot are seeded.
+    var SEED = String(params['Seed'] || '').trim();
+    var rngState = 0;
+    var rngCalls = 0;
+    function seedHash(text) {
+        var h = 0x811c9dc5;
+        for (var i = 0; i < text.length; i++) {
+            h ^= text.charCodeAt(i);
+            h = Math.imul(h, 0x01000193);
+        }
+        return h >>> 0;
+    }
+    if (SEED) {
+        rngState = seedHash(SEED);
+        Math.random = function () {
+            rngCalls++;
+            rngState = (rngState + 0x6D2B79F5) >>> 0;
+            var t = rngState;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    function rngInfo() {
+        if (!SEED) return null;
+        return { seed: SEED, state: rngState, calls: rngCalls };
+    }
 
     var DIRS = { down: 2, left: 4, right: 6, up: 8 };
     var DIR_BTN = { 2: 'down', 4: 'left', 6: 'right', 8: 'up' };
@@ -332,6 +381,9 @@
     // responsive and is still capturable by OBS.
     function worldFrozen() {
         if (!FREEZE_WHILE_THINKING) return false;
+        // Never freeze a game the agent is not attached to: with the new
+        // default-on install, launching without the bridge must play normally.
+        if (typeof connected === 'undefined' || !connected) return false;
         if (activeJob) return false;
         if (typeof SceneManager === 'undefined' || !SceneManager._scene) return false;
         if (typeof SceneManager.isCurrentSceneStarted === 'function' &&
@@ -1141,6 +1193,8 @@
             // the map still. The agent needs this to know that distances will
             // not change between two observes.
             st.world_frozen = safe(worldFrozen, false);
+            var rng = rngInfo();
+            if (rng) st.rng = rng;
             // Keep monsters visible in the primary perception tool, so the
             // agent can decide to engage or keep clear without extra queries.
             st.threats = safe(function () {
@@ -5090,15 +5144,15 @@
                 checkpointSeq++;
                 id = 'cp' + checkpointSeq;
             }
-            checkpoints[id] = { data: data, tick: tick, mapId: inMap() ? $gameMap.mapId() : null, at: Date.now() };
+            checkpoints[id] = { data: data, tick: tick, mapId: inMap() ? $gameMap.mapId() : null, at: Date.now(), rng: rngInfo() };
             pushLog('checkpoint', { action: 'save', id: id });
-            finishJob(job, 'done', { action: 'save', id: id, bytes: data.length });
+            finishJob(job, 'done', { action: 'save', id: id, bytes: data.length, rng: checkpoints[id].rng });
             return;
         }
         if (action === 'list') {
             var list = Object.keys(checkpoints).map(function (k) {
                 var cp = checkpoints[k];
-                return { id: k, tick: cp.tick, map_id: cp.mapId, created_at: cp.at, bytes: cp.data.length };
+                return { id: k, tick: cp.tick, map_id: cp.mapId, created_at: cp.at, bytes: cp.data.length, rng: cp.rng || null };
             });
             finishJob(job, 'done', { action: 'list', checkpoints: list });
             return;
@@ -5124,10 +5178,16 @@
                 // choice or reserved common event from before the load survives it.
                 DataManager.createGameObjects();
                 DataManager.extractSaveContents(contents);
+                // Restore the seeded sequence with the snapshot, so retrying
+                // a room replays the same rolls instead of drifting.
+                if (SEED && cp.rng && typeof cp.rng.state === 'number') {
+                    rngState = cp.rng.state >>> 0;
+                    rngCalls = cp.rng.calls || 0;
+                }
                 if ($gameSystem.onAfterLoad) $gameSystem.onAfterLoad();
                 SceneManager.goto(Scene_Map);
                 pushLog('checkpoint', { action: 'load', id: targetId });
-                finishJob(job, 'done', { action: 'load', id: targetId, map_id: cp.mapId });
+                finishJob(job, 'done', { action: 'load', id: targetId, map_id: cp.mapId, rng: rngInfo() });
             } catch (e) {
                 finishJob(job, 'error', null, { reason: String(e && e.message || e) });
             }
@@ -5473,7 +5533,9 @@
         engine: ENGINE,
         state: function () { return safe(briefState, null); },
         log: function () { return logItems.slice(); },
-        job: function () { return activeJob ? activeJob.action : null; }
+        job: function () { return activeJob ? activeJob.action : null; },
+        rng: function () { return rngInfo(); },
+        worldFrozen: function () { return safe(worldFrozen, false); }
     };
 
     setTimeout(connect, 300);

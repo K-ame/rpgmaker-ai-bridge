@@ -183,3 +183,30 @@ test('install refuses when both layouts exist and neither identifies its engine'
   assert.ok(!fs.existsSync(path.join(dir, 'www', 'js', 'plugins', 'MV_AI_Bridge.js')));
   assert.ok(!fs.existsSync(path.join(dir, 'js', 'plugins', 'MV_AI_Bridge.js')));
 });
+
+test('fresh install enables FreezeWhileThinking and leaves Seed empty', () => {
+  const game = makeGame('freeze-default');
+  const result = installPlugin(game, 7333);
+  assert.equal(result.entry.parameters.FreezeWhileThinking, 'true');
+  assert.equal(result.entry.parameters.Seed, '');
+});
+
+test('reinstall preserves FreezeWhileThinking, Seed, LogFile and ReadDelay', () => {
+  const game = makeGame('preserve-params');
+  installPlugin(game, 7333, false, { freeze: false, seed: 'guild-42' });
+  const entries = readPlugins(pluginsJs(game));
+  entries[1].parameters.LogFile = 'bridge.log';
+  entries[1].parameters.ReadDelay = '500';
+  writePlugins(pluginsJs(game), entries);
+
+  const second = installPlugin(game, 7333);
+  assert.equal(second.entry.parameters.FreezeWhileThinking, 'false');
+  assert.equal(second.entry.parameters.Seed, 'guild-42');
+  assert.equal(second.entry.parameters.LogFile, 'bridge.log');
+  assert.equal(second.entry.parameters.ReadDelay, '500');
+
+  // Explicit options win over preserved values; empty seed clears.
+  const third = installPlugin(game, 7333, false, { freeze: true, seed: '' });
+  assert.equal(third.entry.parameters.FreezeWhileThinking, 'true');
+  assert.equal(third.entry.parameters.Seed, '');
+});

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Tool profiles: `serve --profile minimal|standard|full` (or `MV_AI_BRIDGE_PROFILE`) narrows the visible MCP
+  tools (10/19/21). Default remains `full`, so existing configs are unchanged.
+- `FreezeWhileThinking` is on for new installs and only freezes while the bridge is connected, so playing
+  without the agent is unaffected. Reinstalling preserves existing `FreezeWhileThinking`/`Seed`/`LogFile`/
+  `ReadDelay` values; `install --freeze|--no-freeze` overrides.
+- Optional seeded randomness: plugin parameter `Seed` (or `install --seed`) makes `Math.random` deterministic,
+  `observe` reports `state.rng`, and checkpoints save/restore the generator state. Off by default.
+
 ## v1.0.1
 
 - Correct MZ save metadata and map window indices to actual save file IDs, including autosave. Bind overwrite authorization to the file ID.

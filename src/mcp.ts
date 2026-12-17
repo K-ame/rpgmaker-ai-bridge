@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { VERSION } from './cli/constants.js';
 import { BridgeCore } from './core.js';
+import { profileAllows, ToolProfile } from './profile.js';
 import { Envelope } from './protocol.js';
 
 const timeout = z
@@ -32,7 +33,7 @@ const ENVELOPE_NOTE =
   'reason "timeout" is not proof the action did not run: effect carries action_id, outcome "unknown" and retry_safe. ' +
   'A game result that arrives after the bridge gave up is reported once in warnings of the next call.';
 
-export function createMcpServer(core: BridgeCore): McpServer {
+export function createMcpServer(core: BridgeCore, profile: ToolProfile = 'full'): McpServer {
   const server = new McpServer({ name: 'mv-ai-bridge', version: VERSION });
 
   // Every tool declares a full annotation set, so clients can classify tools
@@ -48,6 +49,9 @@ export function createMcpServer(core: BridgeCore): McpServer {
     inputSchema: Record<string, z.ZodTypeAny>,
     annotations: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean },
   ) => {
+    // Profile gate: tools outside the tier are not registered at all, so the
+    // agent cannot see or call them. The plugin protocol is unchanged.
+    if (!profileAllows(profile, name)) return;
     server.registerTool(name, { title, description, inputSchema, annotations }, async (args: Record<string, unknown>) =>
       result(await core.run(name, args || {})),
     );
@@ -68,7 +72,8 @@ export function createMcpServer(core: BridgeCore): McpServer {
       'battle-capable events (roaming monsters) with distance, whether they move, and whether their move route chases ' +
       'the player, so you can engage or keep clear. "balloons" lists nearby quest markers ("!" / "?" overlays) with ' +
       'distance, balloon id and source image, so the first call already shows where the story continues. ' +
-      'state.world_frozen is true while the optional FreezeWhileThinking mode is holding the map still between calls. ' +
+      'state.world_frozen is true while FreezeWhileThinking (on for new installs, only while connected) is holding the map still between calls. ' +
+      'state.rng appears only when the plugin Seed parameter is set: rolls are then deterministic and checkpoints restore the sequence. ' +
       'state.message.context appears while a map event is running and reports map_id, event_id, common_event_id and ' +
       'command_index when the runtime can supply them (fields are omitted, never guessed, for plugin-driven dialogue). ' +
       'When a message is open but text is empty, the scene draws it as an image: message.image_text carries the ' +

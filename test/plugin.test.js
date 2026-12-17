@@ -1429,3 +1429,53 @@ test('message.number is only present during number input', () => {
   assert.equal(message.waiting_for, 'ok');
   assert.ok(!('number' in message), JSON.stringify(message));
 });
+
+test('Seed makes Math.random deterministic across loads', () => {
+  const rolls = () => {
+    const { ctx } = loadPlugin({ params: { Seed: 'guild-42' } });
+    return [...vm.runInContext('[Math.random(), Math.random(), Math.random()]', ctx)];
+  };
+  const first = rolls();
+  assert.deepEqual(rolls(), first);
+  for (const value of first) assert.ok(value >= 0 && value < 1);
+  const other = loadPlugin({ params: { Seed: 'other' } });
+  assert.notDeepEqual([...vm.runInContext('[Math.random(), Math.random(), Math.random()]', other.ctx)], first);
+});
+
+test('without Seed the plugin leaves Math.random alone and reports no rng', () => {
+  const { ctx, connect, command } = loadPlugin();
+  const ws = connect();
+  assert.equal(ctx.window.__MV_AI_BRIDGE__.rng(), null);
+  assert.equal(command(ws, 'checkpoint', { action: 'save', id: 'a' }).effect.rng, null);
+});
+
+test('checkpoint load restores the seeded sequence', () => {
+  const { ctx, connect, command } = loadPlugin({ params: { Seed: 'retry-room' } });
+  const ws = connect();
+  vm.runInContext('Math.random(); Math.random();', ctx);
+  const saved = command(ws, 'checkpoint', { action: 'save', id: 'a' });
+  assert.equal(saved.effect.rng.seed, 'retry-room');
+  assert.equal(saved.effect.rng.calls, 2);
+  const expected = [...vm.runInContext('[Math.random(), Math.random()]', ctx)];
+  const loaded = command(ws, 'checkpoint', { action: 'load', id: 'a' });
+  assert.equal(loaded.effect.rng.calls, 2);
+  assert.deepEqual([...vm.runInContext('[Math.random(), Math.random()]', ctx)], expected);
+});
+
+test('FreezeWhileThinking never freezes while the bridge is disconnected', () => {
+  const { ctx, connect } = loadPlugin({ params: { FreezeWhileThinking: 'true' } });
+  // Settled map, but no connection yet: a human launching the game alone
+  // must not find it frozen (this is what makes the new default safe).
+  assert.equal(ctx.window.__MV_AI_BRIDGE__.worldFrozen(), false);
+  connect();
+  assert.equal(ctx.window.__MV_AI_BRIDGE__.worldFrozen(), true);
+});
+
+test('FreezeWhileThinking defaults on when the parameter is absent', () => {
+  const { ctx, connect } = loadPlugin();
+  connect();
+  assert.equal(ctx.window.__MV_AI_BRIDGE__.worldFrozen(), true);
+  const off = loadPlugin({ params: { FreezeWhileThinking: 'false' } });
+  off.connect();
+  assert.equal(off.ctx.window.__MV_AI_BRIDGE__.worldFrozen(), false);
+});

@@ -5,12 +5,14 @@ import { BridgeCore } from './core.js';
 import { VERSION } from './cli/constants.js';
 import { createMcpServer } from './mcp.js';
 import { PROTOCOL_VERSION } from './protocol.js';
+import { TOOL_PROFILES, ToolProfile } from './profile.js';
 
 export interface ServeOptions {
   host: string;
   port: number;
   token: string;
   core: BridgeCore;
+  profile?: ToolProfile;
 }
 
 export interface BridgeServer {
@@ -83,6 +85,7 @@ function json(res: http.ServerResponse, code: number, body: unknown): void {
 
 export function startServer(options: ServeOptions): Promise<BridgeServer> {
   const { host, port, token, core } = options;
+  const profile = options.profile ?? 'full';
   if (!token.trim()) return Promise.reject(new Error('A non-empty bridge token is required.'));
 
   const httpServer = http.createServer((req, res) => {
@@ -110,6 +113,8 @@ export function startServer(options: ServeOptions): Promise<BridgeServer> {
         ok: true,
         version: VERSION,
         protocol_version: PROTOCOL_VERSION,
+        profile,
+        tools: TOOL_PROFILES[profile].length,
         ...core.session.summary(),
         notes: core.notes.status(),
         rejected_last_minute: rejectedLastMinute(),
@@ -161,7 +166,7 @@ export function startServer(options: ServeOptions): Promise<BridgeServer> {
       return;
     }
 
-    const server = createMcpServer(core);
+    const server = createMcpServer(core, profile);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
