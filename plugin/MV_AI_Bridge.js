@@ -909,21 +909,38 @@
     // which ones exist before pressing ok and overwriting a save.
     // Stock MV 1.6.1 has no DataManager.savefileInfo; its save-list windows
     // use isThisGameFile (globalId/title check) plus loadSavefileInfo, which
-    // reads the same global.rpgsave metadata they render. MZ inverted the
-    // pair: savefileInfo(savefileId) reads the in-memory global info and
-    // loadSavefileInfo does not exist. Slot ids are 1-based on both (MZ's
-    // autosave is id 0 and never appears in the list window).
-    function savefileSlots() {
-        var max = clamp(safe(function () { return DataManager.maxSavefiles(); }, 20), 1, 100);
+    // reads the same global.rpgsave metadata they render. MZ uses savefileInfo
+    // and can display autosave (id 0). Ask the actual window to map indices.
+    function savefileIdAt(w, index) {
+        return safe(function () {
+            if (w && typeof w.indexToSavefileId === 'function') return w.indexToSavefileId(index);
+            if (w && typeof w.savefileId === 'function' && w.index() === index) return w.savefileId();
+            return index + 1;
+        }, null);
+    }
+
+    function savefileDetails(id) {
+        if (typeof id !== 'number' || !isFinite(id) || id < 0) return { exists: null, info: null };
+        return safe(function () {
+            if (typeof DataManager.savefileInfo === 'function') {
+                var info = DataManager.savefileInfo(id);
+                var exists = !!info;
+                if (typeof DataManager.savefileExists === 'function') exists = exists || !!DataManager.savefileExists(id);
+                return { exists: exists, info: info || null };
+            }
+            var valid = !!DataManager.isThisGameFile(id);
+            return { exists: valid, info: valid ? DataManager.loadSavefileInfo(id) : null };
+        }, { exists: null, info: null });
+    }
+
+    function savefileSlots(w) {
+        var max = clamp(safe(function () { return w.maxItems(); }, 20), 0, 100);
         var out = [];
-        for (var i = 1; i <= max; i++) {
-            var exists = !!safe(function () { return DataManager.isThisGameFile(i); }, false);
-            var info = exists ? safe(function () {
-                return typeof DataManager.savefileInfo === 'function'
-                    ? DataManager.savefileInfo(i)
-                    : DataManager.loadSavefileInfo(i);
-            }, null) : null;
-            var slot = { index: i - 1, file_id: i, exists: exists };
+        for (var i = 0; i < max; i++) {
+            var id = savefileIdAt(w, i);
+            var details = savefileDetails(id);
+            var info = details.info;
+            var slot = { index: i, file_id: id, exists: details.exists };
             if (info) {
                 if (info.timestamp) {
                     var ts = Number(info.timestamp);
@@ -997,7 +1014,7 @@
         if (!compact) {
             var items = windowItems(w);
             if (items) win.items = items;
-            if (cname === 'Window_SavefileList') win.slots = savefileSlots();
+            if (cname === 'Window_SavefileList') win.slots = savefileSlots(w);
             var text = safe(function () { return w._text ? cleanText(w._text) : null; }, null);
             if (text) win.text = text;
         }
@@ -3126,11 +3143,13 @@
     var savePickScene = null;
     var savePickWin = null;
     var savePickSlot = null;
+    var savePickFileId = null;
 
     function clearSavePick() {
         savePickScene = null;
         savePickWin = null;
         savePickSlot = null;
+        savePickFileId = null;
     }
 
     HANDLERS.input = function (job) {
@@ -3161,15 +3180,16 @@
             var saveWin = activeSavefileWindow();
             if (saveWin) {
                 var cursorSlot = safe(function () { return saveWin.index(); }, null);
+                var cursorFileId = savefileIdAt(saveWin, cursorSlot);
                 var authorized = savePickScene === sceneOf() && savePickWin === saveWin &&
-                    savePickSlot !== null && savePickSlot === cursorSlot;
+                    savePickSlot !== null && savePickSlot === cursorSlot &&
+                    savePickFileId !== null && savePickFileId === cursorFileId && cursorFileId > 0;
                 if (!authorized) {
                     job.effect.slot = cursorSlot;
                     job.effect.focused_slot =
                         (savePickScene === sceneOf() && savePickWin === saveWin) ? savePickSlot : null;
-                    job.effect.exists = safe(function () {
-                        return DataManager.isThisGameFile(saveWin.index() + 1);
-                    }, null);
+                    job.effect.file_id = cursorFileId;
+                    job.effect.exists = savefileDetails(cursorFileId).exists;
                     job.effect.hint = 'Read ui.windows[].index and slots, then choose the slot with select ' +
                         'before pressing ok; a blind ok overwrites the slot under the cursor, and moving ' +
                         'the cursor after focusing does not move the authorization with it.';
@@ -3669,6 +3689,7 @@
                         savePickScene = sceneOf();
                         savePickWin = curW;
                         savePickSlot = j.data.target;
+                        savePickFileId = savefileIdAt(curW, j.data.target);
                         j.effect.focused = true;
                         j.effect.slot = j.data.target;
                         j.effect.hint = 'Slot focused, not written. Press input ok to overwrite this slot.';
@@ -5293,7 +5314,9 @@
             scheduleReconnect();
             return;
         }
+        var socket = ws;
         ws.onopen = function () {
+            if (ws !== socket) return;
             connected = true;
             reconnectDelay = 1000;
             log('connected', wsLogUrl());
@@ -5311,17 +5334,25 @@
             lastStateSent = 0;
         };
         ws.onmessage = function (ev) {
+            if (ws !== socket) return;
             var msg;
             try { msg = JSON.parse(ev.data); } catch (e) { return; }
             handleMessage(msg);
         };
         ws.onclose = function () {
+            if (ws !== socket) return;
             connected = false;
             ws = null;
+            // The old bridge may have restarted and reused action ids. Never
+            // continue an old job or send its result over a new connection.
+            if (activeJob) activeJob.done = true;
+            activeJob = null;
+            VInput.releaseAll();
+            clearSavePick();
             scheduleReconnect();
         };
         ws.onerror = function () {
-            try { if (ws) ws.close(); } catch (e) {}
+            try { if (ws === socket) socket.close(); } catch (e) {}
         };
     }
 

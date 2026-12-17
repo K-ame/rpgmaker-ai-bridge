@@ -55,7 +55,7 @@ function readBody(req: http.IncomingMessage): Promise<unknown> {
 }
 
 function authorized(req: http.IncomingMessage, url: URL, token: string): boolean {
-  if (!token) return true;
+  if (!token.trim()) return false;
   const header = req.headers['authorization'];
   if (typeof header === 'string' && header === `Bearer ${token}`) return true;
   const apiKey = req.headers['x-api-key'];
@@ -83,6 +83,7 @@ function json(res: http.ServerResponse, code: number, body: unknown): void {
 
 export function startServer(options: ServeOptions): Promise<BridgeServer> {
   const { host, port, token, core } = options;
+  if (!token.trim()) return Promise.reject(new Error('A non-empty bridge token is required.'));
 
   const httpServer = http.createServer((req, res) => {
     void handleRequest(req, res);

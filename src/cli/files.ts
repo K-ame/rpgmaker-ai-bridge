@@ -31,7 +31,13 @@ export function getOrCreateToken(): string {
 
 export function writeSession(info: SessionInfo): void {
   ensureBridgeDir();
-  fs.writeFileSync(SESSION_FILE, JSON.stringify(info, null, 2) + '\n', 'utf8');
+  const tmp = `${SESSION_FILE}.tmp-${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(info, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, SESSION_FILE);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  }
 }
 
 export function readSession(): SessionInfo | null {
@@ -186,5 +192,12 @@ export function writePlugins(pluginsJs: string, entries: PluginEntry[]): void {
   } catch {
     /* new file, nothing to keep */
   }
-  fs.writeFileSync(pluginsJs, `${header}var $plugins =\n[\n${body}\n];\n`, 'utf8');
+  const tmp = `${pluginsJs}.mv-ai-bridge.tmp-${process.pid}`;
+  const mode = fs.statSync(pluginsJs).mode & 0o777;
+  try {
+    fs.writeFileSync(tmp, `${header}var $plugins =\n[\n${body}\n];\n`, { encoding: 'utf8', mode, flag: 'wx' });
+    fs.renameSync(tmp, pluginsJs);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  }
 }

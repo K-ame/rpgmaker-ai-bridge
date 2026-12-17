@@ -99,6 +99,7 @@ export class GameSession {
   private nextId = 1;
   private handshakeTimer: NodeJS.Timeout | null = null;
   private lateResults: LateResult[] = [];
+  generation = 0;
 
   connection: ConnectionState = 'disconnected';
   state: GameState | null = null;
@@ -130,6 +131,8 @@ export class GameSession {
     }
     this.rejectAll('game_reconnected');
     this.resetHandshake();
+    this.generation += 1;
+    this.lateResults = [];
     this.ws = ws;
     this.connection = 'handshaking';
     this.connectedSince = Date.now();
@@ -147,10 +150,14 @@ export class GameSession {
     }, HANDSHAKE_TIMEOUT_MS);
     this.handshakeTimer.unref?.();
 
-    ws.on('message', (raw) => this.onMessage(raw));
+    ws.on('message', (raw) => {
+      if (this.ws === ws) this.onMessage(raw);
+    });
     ws.on('close', () => {
       if (this.ws === ws) {
         this.ws = null;
+        this.generation += 1;
+        this.lateResults = [];
         this.resetHandshake();
         this.rejectAll('game_disconnected');
       }
@@ -183,6 +190,7 @@ export class GameSession {
     } catch {
       return;
     }
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
     const t = msg.t;
     if (t === 'hello') {
       this.onHello(msg);
@@ -195,6 +203,7 @@ export class GameSession {
       return;
     }
     if (t === 'reply') {
+      if (this.connection !== 'ready') return;
       const id = Number(msg.id);
       const result = msg.result as Envelope;
       const pending = this.pending.get(id);
@@ -294,7 +303,7 @@ export class GameSession {
     for (const [, pending] of this.pending) {
       clearTimeout(pending.timer);
       const env = errorEnvelope(pending.action, reason, this.state);
-      env.effect = { connection: this.connectionSummary() };
+      env.effect = { connection: this.connectionSummary(), outcome: 'unknown', retry_safe: READ_ONLY.has(pending.action) };
       pending.resolve(env);
     }
     this.pending.clear();
@@ -417,6 +426,8 @@ function isNotesFile(value: unknown): value is { schema?: unknown; games: Record
 
 export class NotesStore {
   private cache: NotesFile | null = null;
+  private cachedRaw: string | null = null;
+  private writing = false;
   private diagnostics: NotesStatus = {
     file: NOTES_FILE,
     schema: NOTES_SCHEMA,
@@ -447,15 +458,10 @@ export class NotesStore {
     const copy = `${NOTES_FILE}.corrupt-${stamp}`;
     let kept = false;
     try {
-      fs.renameSync(NOTES_FILE, copy);
+      fs.copyFileSync(NOTES_FILE, copy);
       kept = true;
     } catch {
-      try {
-        fs.copyFileSync(NOTES_FILE, copy);
-        kept = true;
-      } catch {
-        /* leave the original in place */
-      }
+      /* leave the original in place */
     }
     this.diagnostics.corrupt_copy = kept ? copy : null;
     this.diagnostics.warnings.push(
@@ -472,18 +478,22 @@ export class NotesStore {
   }
 
   private load(): NotesFile {
-    if (this.cache) return this.cache;
     let raw: string;
     try {
       raw = fs.readFileSync(NOTES_FILE, 'utf8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (this.cache && this.cachedRaw === null) return this.cache;
+        this.cachedRaw = null;
         this.cache = this.fresh('empty');
       } else {
         this.cache = this.recoverFromCorrupt((err as Error).message);
       }
       return this.cache;
     }
+    if (this.cache && this.cachedRaw === raw) return this.cache;
+    this.cachedRaw = raw;
+    this.diagnostics = { ...this.diagnostics, corrupt_copy: null, warnings: [] };
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
@@ -509,7 +519,7 @@ export class NotesStore {
   // disk. The pre-write copy becomes the recovery point for the next load.
   private save(): void {
     ensureBridgeDir();
-    const json = JSON.stringify(this.load(), null, 2) + '\n';
+    const json = JSON.stringify(this.cache, null, 2) + '\n';
     const tmp = `${NOTES_FILE}.tmp-${process.pid}`;
     const fd = fs.openSync(tmp, 'w', 0o600);
     try {
@@ -519,12 +529,14 @@ export class NotesStore {
       fs.closeSync(fd);
     }
     try {
-      fs.copyFileSync(NOTES_FILE, NOTES_BACKUP);
+      // Never replace a usable backup with a corrupted primary file.
+      if (isNotesFile(JSON.parse(fs.readFileSync(NOTES_FILE, 'utf8')))) fs.copyFileSync(NOTES_FILE, NOTES_BACKUP);
     } catch {
       /* first write, or no readable previous file */
     }
     try {
       fs.renameSync(tmp, NOTES_FILE);
+      this.cachedRaw = json;
     } catch (err) {
       try {
         fs.unlinkSync(tmp);
@@ -543,22 +555,54 @@ export class NotesStore {
     };
   }
 
+  transaction<T>(fn: () => T): T {
+    if (this.writing) return fn();
+    ensureBridgeDir();
+    const lock = `${NOTES_FILE}.lock`;
+    let fd: number;
+    try {
+      fd = fs.openSync(lock, 'wx', 0o600);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new Error(`notes_busy: another bridge is writing notes. Retry; if all bridges are stopped, remove ${lock}.`);
+      }
+      throw err;
+    }
+    this.writing = true;
+    try {
+      fs.writeFileSync(fd, String(process.pid));
+      this.cache = null;
+      this.load();
+      return fn();
+    } finally {
+      this.writing = false;
+      // Do not retain an uncommitted in-memory mutation after a failed write.
+      this.cache = null;
+      try { fs.closeSync(fd); } finally { fs.unlinkSync(lock); }
+    }
+  }
+
   private bucket(game: string): Record<string, NoteEntry> {
     const data = this.load();
-    if (!data.games[game]) data.games[game] = {};
+    if (!Object.prototype.hasOwnProperty.call(data.games, game)) {
+      Object.defineProperty(data.games, game, { value: {}, enumerable: true, writable: true, configurable: true });
+    }
     return data.games[game];
   }
 
   set(game: string, key: string, value: unknown): NoteEntry {
-    const bucket = this.bucket(game);
-    const entry = { value, updatedAt: new Date().toISOString() };
-    bucket[key] = entry;
-    this.save();
-    return entry;
+    return this.transaction(() => {
+      const bucket = this.bucket(game);
+      const entry = { value, updatedAt: new Date().toISOString() };
+      Object.defineProperty(bucket, key, { value: entry, enumerable: true, writable: true, configurable: true });
+      this.save();
+      return entry;
+    });
   }
 
   get(game: string, key: string): NoteEntry | null {
-    return this.bucket(game)[key] ?? null;
+    const bucket = this.bucket(game);
+    return Object.prototype.hasOwnProperty.call(bucket, key) ? bucket[key] : null;
   }
 
   list(game: string): Record<string, NoteEntry> {
@@ -566,11 +610,13 @@ export class NotesStore {
   }
 
   delete(game: string, key: string): boolean {
-    const bucket = this.bucket(game);
-    const existed = Object.prototype.hasOwnProperty.call(bucket, key);
-    delete bucket[key];
-    this.save();
-    return existed;
+    return this.transaction(() => {
+      const bucket = this.bucket(game);
+      const existed = Object.prototype.hasOwnProperty.call(bucket, key);
+      delete bucket[key];
+      this.save();
+      return existed;
+    });
   }
 }
 
@@ -769,6 +815,7 @@ export class BridgeCore {
     this.busy = true;
     this.currentAction = 'progress';
     const startedAt = Date.now();
+    const generation = this.session.generation;
     const maxSteps = boundedInt(args.max_steps, 12, 1, 50);
     const maxPages = boundedInt(args.max_pages, 40, 1, 200);
     const maxWaitMs = boundedInt(args.max_wait_ms, 10_000, 0, 60_000);
@@ -844,7 +891,15 @@ export class BridgeCore {
 
     try {
       while (true) {
+        if (this.session.generation !== generation) {
+          state = null;
+          return finish('partial', { type: 'connection_changed', next_tool: 'observe' }, 'game_reconnected');
+        }
         const observed = await this.session.call('observe', { radius });
+        if (this.session.generation !== generation) {
+          state = null;
+          return finish('partial', { type: 'connection_changed', next_tool: 'observe' }, 'game_reconnected');
+        }
         collect(observed);
         state = observed.state;
 
@@ -894,6 +949,10 @@ export class BridgeCore {
             max_pages: Math.min(remainingPages, 100),
             page_delay_ms: pageDelayMs,
           });
+          if (this.session.generation !== generation) {
+            state = null;
+            return finish('partial', { type: 'outcome_unknown', next_tool: 'observe', action_id: advanced.action_id ?? null }, 'game_reconnected');
+          }
           collect(advanced);
           stepsUsed++;
           const effect = asRecord(advanced.effect);
@@ -969,7 +1028,14 @@ export class BridgeCore {
     }
   }
 
-  private async playthrough(args: Record<string, unknown>): Promise<Envelope> {
+  private playthrough(args: Record<string, unknown>): Promise<Envelope> | Envelope {
+    // Resume may await the game; mutations are synchronous and lock the whole
+    // read/modify/write operation, not just the final file replacement.
+    if (String(args.action || 'resume') === 'resume') return this.playthroughInternal(args);
+    return this.notes.transaction(() => this.playthroughInternal(args));
+  }
+
+  private playthroughInternal(args: Record<string, unknown>): Promise<Envelope> | Envelope {
     const action = String(args.action || 'resume');
     const campaignId = String(args.campaign_id || 'default').trim();
     const gameArg = typeof args.game === 'string' ? args.game.trim() : '';
@@ -996,7 +1062,7 @@ export class BridgeCore {
       warnings: this.notes.status().warnings.slice(),
     });
 
-    if (action === 'resume') {
+    if (action === 'resume') return (async () => {
       let liveState: GameState | null = this.session.state;
       let liveStateFresh = false;
       let liveWarning: string | null = null;
@@ -1025,7 +1091,7 @@ export class BridgeCore {
       env.state = liveState;
       env.tick = liveState?.tick ?? 0;
       return this.withLateWarnings(env);
-    }
+    })();
 
     if (action === 'start') {
       if (existing && args.replace !== true) {

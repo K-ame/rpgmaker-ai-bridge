@@ -95,3 +95,40 @@ test('a missing file is a normal empty store, not a recovery warning', () => {
   assert.equal(status.status, 'empty');
   assert.deepEqual(status.warnings, []);
 });
+
+
+test('independent stores merge writes instead of replacing stale snapshots', () => {
+  reset();
+  const a = new NotesStore();
+  const b = new NotesStore();
+  a.set('Game', 'first', 1);
+  b.get('Game', 'first');
+  a.set('Game', 'second', 2);
+  b.set('Game', 'third', 3);
+  assert.equal(a.get('Game', 'third').value, 3);
+  assert.equal(b.get('Game', 'second').value, 2);
+});
+
+test('a locked store refuses to write without losing data', () => {
+  reset();
+  const store = new NotesStore();
+  store.set('Game', 'first', 1);
+  fs.writeFileSync(NOTES + '.lock', 'another writer');
+  assert.throws(() => store.set('Game', 'second', 2), /notes_busy/);
+  fs.unlinkSync(NOTES + '.lock');
+  assert.equal(store.get('Game', 'second'), null);
+  assert.equal(store.get('Game', 'first').value, 1);
+});
+
+test('writing after recovery preserves the good backup', () => {
+  reset();
+  const store = new NotesStore();
+  store.set('Game', 'a', 1);
+  store.set('Game', 'b', 2);
+  fs.writeFileSync(NOTES, 'bad JSON');
+  const recovered = new NotesStore();
+  recovered.set('Game', 'c', 3);
+  assert.equal(recovered.get('Game', 'a').value, 1);
+  assert.equal(recovered.get('Game', 'c').value, 3);
+  assert.equal(JSON.parse(fs.readFileSync(BACKUP, 'utf8')).games.Game.a.value, 1);
+});

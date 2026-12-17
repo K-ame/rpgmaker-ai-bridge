@@ -98,6 +98,7 @@ async function serve(args: ParsedArgs): Promise<void> {
   const host = typeof args.flags.host === 'string' ? args.flags.host : DEFAULT_HOST;
   const port = parsePort(args.flags.port);
   const token = typeof args.flags.token === 'string' ? args.flags.token : getOrCreateToken();
+  if (!token.trim()) fail('Token must not be empty. Omit --token to generate a token.');
 
   if (!isLoopbackHost(host)) {
     console.error(
@@ -141,7 +142,7 @@ async function serve(args: ParsedArgs): Promise<void> {
   log(`mv-ai-bridge ${VERSION}`);
   log(`  game WebSocket : ws://${host}:${port}/game`);
   log(`  MCP (HTTP)    : ${server.url}`);
-  log(`  token         : ${token}`);
+  log('  token         : (stored in session file; not printed)');
   // Absolute paths: with WSL the bridge and the game can have different HOMEs,
   // and a relative "~/.mv-ai-bridge" hides which side actually holds the token.
   log(`  bridge home   : ${BRIDGE_DIR}`);
@@ -198,6 +199,7 @@ function install(args: ParsedArgs): void {
     if (result.layout.warning) log(`Warning: ${result.layout.warning}`);
     log(`Installed ${result.entry.name} into ${result.pluginPath}`);
     log(`Updated ${result.layout.pluginsJs}`);
+    log('Keep the installed plugins.js private: it contains your bridge token.');
     if (result.backupPath) log(`Backup written to ${result.backupPath}`);
     else log('Backup already exists, leaving it untouched.');
     log('');

@@ -91,10 +91,10 @@ function loadMzPlugin({ params = {} } = {}) {
         calls.push('extractSaveContents');
       },
       maxSavefiles: () => 20,
-      isThisGameFile: (id) => id === 1,
+      savefileExists: (id) => id === 0 || id === 1,
       // MZ has savefileInfo and no loadSavefileInfo.
       savefileInfo: (id) =>
-        id === 1
+        id === 0 || id === 1
           ? { title: 'MZ Game', timestamp: 1700000000000, playtime: '01:23', characters: [['Hero', 0]] }
           : null,
     },
@@ -264,6 +264,14 @@ test('MZ: save slots read DataManager.savefileInfo', () => {
   assert.equal(listed.slots[0].title, 'MZ Game');
   assert.equal(listed.slots[0].lead, 'Hero');
   assert.equal(listed.slots[1].exists, false);
+  // MZ load windows can display autosave at index 0.
+  win.indexToSavefileId = (index) => index;
+  win.maxItems = () => 21;
+  const autosave = command(ws, 'observe').state.ui.windows.find((w) => w.name === 'Window_SavefileList').slots;
+  assert.equal(autosave[0].file_id, 0);
+  assert.equal(autosave[0].exists, true);
+  assert.equal(autosave[1].file_id, 1);
+  assert.equal(autosave[1].exists, true);
 });
 
 test('MZ: LogFile true writes beside Game.exe, not under www/', () => {

@@ -56,7 +56,7 @@ export function installPlugin(gameDir: string, port: number, debug = false): Ins
   const entries = readPlugins(layout.pluginsJs);
   fs.mkdirSync(layout.pluginsDir, { recursive: true });
   const dest = path.join(layout.pluginsDir, `${PLUGIN_NAME}.js`);
-  fs.copyFileSync(pluginSource(), dest);
+  const source = pluginSource();
 
   const filtered = entries.filter((e) => e && e.name !== PLUGIN_NAME);
   const entry: PluginEntry = {
@@ -83,6 +83,14 @@ export function installPlugin(gameDir: string, port: number, debug = false): Ins
     backupPath = backup;
   }
 
+  // Replace the plugin atomically too; a failed install must not leave a truncated script.
+  const tmp = `${dest}.tmp-${process.pid}`;
+  try {
+    fs.copyFileSync(source, tmp, fs.constants.COPYFILE_EXCL);
+    fs.renameSync(tmp, dest);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  }
   writePlugins(layout.pluginsJs, filtered);
   return { layout, pluginPath: dest, backupPath, entry };
 }

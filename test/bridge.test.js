@@ -557,3 +557,27 @@ test('an unauthenticated attempt cannot replace the connected game', async () =>
   game.close();
   await new Promise((r) => setTimeout(r, 100));
 });
+
+
+test('empty tokens cannot disable authentication', async () => {
+  await assert.rejects(startServer({ host: '127.0.0.1', port: 0, token: '', core: new BridgeCore() }), /non-empty/);
+});
+
+test('replaced sockets cannot publish state or handshake for the current connection', async () => {
+  const session = new BridgeCore().session;
+  const { EventEmitter } = await import('node:events');
+  const old = Object.assign(new EventEmitter(), { close() {} });
+  const current = Object.assign(new EventEmitter(), { close() {} });
+  // Directly attach disconnected test sockets to exercise the callback guard
+  // without relying on network packet ordering.
+  old.on('error', () => {});
+  current.on('error', () => {});
+  session.attach(old);
+  session.attach(current);
+  current.emit('message', Buffer.from(JSON.stringify({ t: 'hello', proto: 1, game: { title: 'current' } })));
+  old.emit('message', Buffer.from(JSON.stringify({ t: 'hello', proto: 1, game: { title: 'old' } })));
+  old.emit('message', Buffer.from(JSON.stringify({ t: 'state', state: STATE })));
+  assert.equal(session.gameInfo.title, 'current');
+  assert.equal(session.state, null);
+  current.emit('close');
+});
